@@ -1,0 +1,10 @@
+# Claves locales: cada integrante y la instancia tienen las suyas
+esp32/alarma_gas/config.h
+servidor/config.php
+
+# Sistema y editores
+.DS_Store
+.vscode/
+.idea/
+__pycache__/
+*.pyc
