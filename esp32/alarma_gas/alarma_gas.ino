@@ -1,26 +1,22 @@
 // =====================================================================
-//  Alarma de gas con corte automático y monitoreo remoto
+//  Detector de gas con monitoreo remoto
 //  TINF1121V Programación Robótica - UCT 2026
 //
-//  Sensores: MQ-2 (gas/humo), DHT11 (temperatura y humedad)
-//  Actuador: servomotor que cierra la llave de paso
+//  Sensores: MQ-2 (gas/humo) y DHT11 (temperatura y humedad)
+//  Función:  detecta gas y avisa; no corta el suministro.
 //  Envío:    JSON por MQTT a EMQX cada 2 s (y al instante cuando cambia el estado)
 //
 //  Bibliotecas (Arduino IDE > Administrador de bibliotecas):
 //    - PubSubClient (Nick O'Leary)
 //    - DHT sensor library (Adafruit) + Adafruit Unified Sensor
-//    - ESP32Servo (Kevin Harrington)
 //
-//  Diseño: la lógica de seguridad (leer gas y cerrar la llave) corre en su
-//  propia tarea, separada del WiFi. Así el corte funciona aunque se caiga
-//  la red o el servidor.
+//  Diseño: la lectura del gas corre en su propia tarea, separada del WiFi,
+//  así la detección sigue funcionando aunque se caiga la red.
 // =====================================================================
 
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <DHT.h>
-#include <ESP32Servo.h>
-#include <Preferences.h>
 
 // config.h tiene las claves de cada integrante y NO se sube a GitHub.
 #if __has_include("config.h")
@@ -29,22 +25,22 @@
 #error "Falta config.h: copia config.ejemplo.h como config.h (misma carpeta) y completa tus claves."
 #endif
 
-// Modelo del sensor de temperatura: DHT11 (azul) o DHT22 (blanco). Se elige en config.h.
+// Valores por defecto para un config.h antiguo que no los traiga
 #ifndef TIPO_DHT
 #define TIPO_DHT DHT11
 #endif
+#ifndef MQTT_USUARIO
+#define MQTT_USUARIO ID_EQUIPO
+#endif
 
-// ---------- Estado compartido entre la tarea de seguridad y loop() ----------
+// ---------- Estado compartido entre la tarea del sensor y loop() ----------
 volatile int  gasActual      = 0;      // lectura analógica promedio del MQ-2 (0-4095)
 volatile bool alarmaGas      = false;  // true mientras el gas está sobre el umbral
-volatile bool valvulaCerrada = false;  // queda cerrada hasta el rearme manual
 volatile bool calentando     = true;   // el MQ-2 se está estabilizando
 volatile bool cambioDeEstado = true;   // pide un envío inmediato al servidor
 
 // ---------- Objetos ----------
 DHT dht(PIN_DHT, TIPO_DHT);
-Servo servoValvula;
-Preferences memoria;                   // guarda el estado de la llave si se corta la luz
 WiFiClient clienteWifi;
 PubSubClient mqtt(clienteWifi);
 
@@ -58,22 +54,7 @@ unsigned long ultimaLecturaDht = 0;
 bool wifiAntes = false;
 
 // =====================================================================
-//  Llave de paso
-// =====================================================================
-void cerrarValvula() {
-  servoValvula.write(SERVO_ANGULO_CERRADA);
-  valvulaCerrada = true;
-  memoria.putBool("cerrada", true);
-}
-
-void abrirValvula() {
-  servoValvula.write(SERVO_ANGULO_ABIERTA);
-  valvulaCerrada = false;
-  memoria.putBool("cerrada", false);
-}
-
-// =====================================================================
-//  Tarea de seguridad: lee el MQ-2 cada 100 ms y cierra la llave
+//  Tarea del sensor de gas: lee el MQ-2 cada 100 ms
 // =====================================================================
 int leerGasPromedio() {
   long suma = 0;
@@ -83,10 +64,9 @@ int leerGasPromedio() {
   return (int)(suma / 8);
 }
 
-void tareaSeguridad(void *parametro) {
+void tareaGas(void *parametro) {
   (void)parametro;
   const unsigned long inicio = millis();
-  int ciclosBotonPresionado = 0;
 
   for (;;) {
     int gas = leerGasPromedio();
@@ -101,26 +81,12 @@ void tareaSeguridad(void *parametro) {
     if (!enCalentamiento) {
       if (!alarmaGas && gas >= GAS_UMBRAL) {
         alarmaGas = true;
-        if (!valvulaCerrada) {
-          cerrarValvula();
-        }
         cambioDeEstado = true;
+        Serial.println("ALERTA: gas sobre el umbral.");
       } else if (alarmaGas && gas < (GAS_UMBRAL - GAS_HISTERESIS)) {
-        alarmaGas = false;            // el gas bajó, pero la llave sigue cerrada
+        alarmaGas = false;
         cambioDeEstado = true;
-      }
-    }
-
-    // Rearme manual: mantener BOOT presionado ~1 s, solo si el gas ya está normal
-    if (digitalRead(PIN_REARME) == LOW) {
-      ciclosBotonPresionado++;
-    } else {
-      ciclosBotonPresionado = 0;
-    }
-    if (ciclosBotonPresionado == 10) {
-      if (valvulaCerrada && !alarmaGas && !enCalentamiento) {
-        abrirValvula();
-        cambioDeEstado = true;
+        Serial.println("El gas volvió a un nivel normal.");
       }
     }
 
@@ -141,7 +107,7 @@ const char *describirEstadoMqtt(int estado) {
     case 2:  return "ID de cliente rechazado";
     case 3:  return "broker no disponible";
     case 4:  return "usuario o clave incorrectos";
-    case 5:  return "no autorizado (revisa el usuario en EMQX)";
+    case 5:  return "no autorizado (revisa el usuario en EMQX o el equipo en el panel de administración)";
     default: return "error desconocido";
   }
 }
@@ -213,12 +179,12 @@ void publicarTelemetria() {
   char payload[220];
   snprintf(payload, sizeof(payload),
            "{\"gas\":%d,\"umbral\":%d,\"temp\":%s,\"hum\":%s,"
-           "\"valvula\":\"%s\",\"alarma\":%d,\"calentando\":%d,\"uptime\":%lu}",
+           "\"alarma\":%d,\"calentando\":%d,\"uptime\":%lu,\"rssi\":%d}",
            (int)gasActual, GAS_UMBRAL, textoTemp, textoHum,
-           valvulaCerrada ? "cerrada" : "abierta",
            alarmaGas ? 1 : 0,
            calentando ? 1 : 0,
-           (unsigned long)(millis() / 1000UL));
+           (unsigned long)(millis() / 1000UL),
+           (int)WiFi.RSSI());
 
   if (mqtt.publish(topicoTelemetria, payload)) {
     Serial.print("Enviado: ");
@@ -235,26 +201,12 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("=== Alarma de gas - iniciando ===");
+  Serial.println("=== Detector de gas - iniciando ===");
 
-  pinMode(PIN_REARME, INPUT_PULLUP);
   dht.begin();
 
-  // Servo y estado de la llave guardado antes del último apagado
-  memoria.begin("alarma-gas", false);
-  servoValvula.setPeriodHertz(50);
-  servoValvula.attach(PIN_SERVO, 500, 2400);
-  if (memoria.getBool("cerrada", false)) {
-    servoValvula.write(SERVO_ANGULO_CERRADA);
-    valvulaCerrada = true;
-    Serial.println("La llave quedó CERRADA antes del reinicio. Mantén BOOT 1 s para abrirla.");
-  } else {
-    servoValvula.write(SERVO_ANGULO_ABIERTA);
-    valvulaCerrada = false;
-  }
-
-  // La seguridad arranca antes que la red y nunca depende de ella
-  xTaskCreatePinnedToCore(tareaSeguridad, "seguridad", 4096, NULL, 2, NULL, 1);
+  // La detección arranca antes que la red y nunca depende de ella
+  xTaskCreatePinnedToCore(tareaGas, "gas", 4096, NULL, 2, NULL, 1);
   Serial.print("Calentando sensor MQ-2 durante ");
   Serial.print(MQ2_CALENTAMIENTO_S);
   Serial.println(" s...");

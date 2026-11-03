@@ -7,7 +7,9 @@
 
     var INTERVALO_MS = 2000;          // cada cuánto se consulta el estado (la ficha pide < 5 s)
     var CADA_CUANTO_SERIE = 5;        // la serie de los gráficos se pide 1 de cada 5 consultas (10 s)
-    var TEMP_ALERTA = Number(document.body.dataset.tempAlerta) || 50;
+    var tablero = document.getElementById('tablero');
+    var DISPOSITIVO = tablero.dataset.dispositivo;
+    var TEMP_ALERTA = Number(tablero.dataset.tempAlerta) || 40;
 
     var formatoEntero = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 });
     var formatoDecimal = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -100,7 +102,7 @@
         $('medidor-aguja').style.transform = 'rotate(' + anguloDe(gas || 0) + 'deg)';
         $('medidor-valor').textContent = gas === null ? '–' : formatoEntero.format(gas);
         document.querySelector('.medidor').dataset.alerta = (gas !== null && gas >= umbral) ? 'si' : 'no';
-        $('medidor-nota').textContent = 'Lectura del sensor MQ-2 (0 a 4.095). Alarma desde ' + formatoEntero.format(umbral) + '.';
+        $('medidor-nota').textContent = 'Lectura del sensor MQ-2 (0 a 4.095). Alerta desde ' + formatoEntero.format(umbral) + '.';
         $('medidor-titulo').textContent = gas === null
             ? 'Nivel de gas sin datos'
             : 'Nivel de gas ' + formatoEntero.format(gas) + ' de 4.095, umbral ' + formatoEntero.format(umbral);
@@ -160,29 +162,25 @@
                 'Enciende el equipo y verifica que esté conectado al WiFi. Los datos aparecerán aquí apenas lleguen.'];
         }
         if (!datos.en_linea) {
-            var conocido = u.valvula_cerrada ? 'la llave de paso estaba cerrada' : 'la llave de paso estaba abierta';
+            var antes = u.alarma ? ' En ese momento había gas sobre el umbral.' : '';
             return ['sin-conexion', 'i-sin-senal', 'Sin conexión con el equipo',
-                'La última lectura llegó ' + haceCuanto(datos.ahora - u.ts) + ' y ' + conocido +
-                '. Revisa que el equipo tenga corriente y WiFi.'];
+                'La última lectura llegó ' + haceCuanto(datos.ahora - u.ts) + '.' + antes +
+                ' Revisa que el equipo tenga corriente y WiFi.'];
         }
         if (u.alarma) {
             return ['peligro', 'i-peligro', 'PELIGRO: gas detectado',
-                'La llave de paso se cerró automáticamente. Ventila la cocina y no enciendas fuego ni interruptores.'];
-        }
-        if (u.valvula_cerrada) {
-            return ['cerrada', 'i-llave', 'Llave de paso cerrada',
-                'El gas volvió a un nivel normal. Revisa la cocina y mantén presionado el botón de rearme del equipo durante 1 segundo para abrir la llave.'];
+                'Abre puertas y ventanas, no enciendas luces ni fuego y cierra la llave del gas si es seguro hacerlo. Sal de la casa y llama a Bomberos (132) desde afuera.'];
         }
         if (u.calentando) {
             return ['calentando', 'i-reloj', 'Sensor de gas calentando',
-                'Las lecturas de gas se estabilizan durante el primer medio minuto después de encender el equipo.'];
+                'Las lecturas de gas se estabilizan durante los primeros minutos después de encender el equipo.'];
         }
         if (u.temperatura !== null && u.temperatura >= TEMP_ALERTA) {
-            return ['calor', 'i-calor', 'Temperatura alta en la cocina',
-                'Se registran ' + formatoDecimal.format(u.temperatura) + ' °C. El gas está normal y la llave de paso abierta.'];
+            return ['calor', 'i-calor', 'Temperatura alta',
+                'Se registran ' + formatoDecimal.format(u.temperatura) + ' °C. El nivel de gas es normal.'];
         }
         return ['normal', 'i-ok', 'Todo normal',
-            'El gas está bajo el umbral y la llave de paso está abierta.'];
+            'El nivel de gas está bajo el umbral de alerta.'];
     }
 
     function actualizarEstado(datos) {
@@ -195,6 +193,7 @@
         $('estado-uso').setAttribute('href', '#' + e[1]);
         $('estado-titulo').textContent = e[2];
         $('estado-detalle').textContent = e[3];
+        $('emergencia').hidden = e[0] !== 'peligro';
         document.title = e[0] === 'peligro' ? 'PELIGRO - ' + tituloOriginal : tituloOriginal;
     }
 
@@ -219,21 +218,20 @@
     // ------------------------------------------------------------------
     //  Lecturas actuales
     // ------------------------------------------------------------------
+    function textoSenal(rssi) {
+        if (rssi === null || rssi === undefined) { return 'Sin dato'; }
+        var calidad = rssi >= -60 ? 'buena' : (rssi >= -75 ? 'regular' : 'débil');
+        return calidad.charAt(0).toUpperCase() + calidad.slice(1) + ' (' + rssi + ' dBm)';
+    }
+
     function actualizarLecturas(datos) {
         var u = datos.ultima;
-        $('dispositivo').textContent = datos.dispositivo;
         if (!u) {
             actualizarMedidor(null, umbralActual);
             return;
         }
         umbralActual = u.umbral;
         actualizarMedidor(u.gas, u.umbral);
-
-        if (u.valvula_cerrada) {
-            ponerContenido($('valvula'), [icono('i-peligro', 'icono-critico'), 'Cerrada']);
-        } else {
-            ponerContenido($('valvula'), [icono('i-ok', 'icono-ok'), 'Abierta']);
-        }
 
         if (u.temperatura === null) {
             ponerContenido($('temperatura'), ['Sin dato']);
@@ -245,13 +243,13 @@
 
         $('humedad').textContent = u.humedad === null ? 'Sin dato' : formatoEntero.format(u.humedad) + ' %';
         $('ultima-lectura').textContent = haceCuanto(Math.max(0, datos.ahora - u.ts));
+        $('senal').textContent = textoSenal(u.rssi);
     }
 
     function actualizarEventos(eventos) {
         var lista = $('eventos');
         var iconos = {
-            alarma: 'i-peligro', valvula_cerrada: 'i-llave', gas_normal: 'i-llave',
-            rearme: 'i-ok', reinicio: 'i-reinicio'
+            alarma: 'i-peligro', gas_normal: 'i-ok', reinicio: 'i-reinicio'
         };
         while (lista.firstChild) { lista.removeChild(lista.firstChild); }
         eventos.forEach(function (ev) {
@@ -282,7 +280,7 @@
                 formatoEntero.format(f.gas),
                 f.temperatura === null ? 'Sin dato' : formatoDecimal.format(f.temperatura) + ' °C',
                 f.humedad === null ? 'Sin dato' : formatoEntero.format(f.humedad) + ' %',
-                f.valvula_cerrada ? 'Cerrada' : 'Abierta'
+                f.alarma ? 'Gas detectado' : 'Normal'
             ].forEach(function (valor) {
                 var td = document.createElement('td');
                 td.textContent = valor;
@@ -509,12 +507,17 @@
     //  Ciclo de consulta
     // ------------------------------------------------------------------
     function consultar(conSerie) {
-        var url = 'api.php' + (conSerie ? '?serie=1&minutos=' + minutos : '');
+        var url = 'api.php?id=' + encodeURIComponent(DISPOSITIVO) + (conSerie ? '&serie=1&minutos=' + minutos : '');
         var controlador = new AbortController();
         var limite = setTimeout(function () { controlador.abort(); }, 8000);
 
-        return fetch(url, { cache: 'no-store', signal: controlador.signal })
+        return fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: controlador.signal })
             .then(function (respuesta) {
+                if (respuesta.status === 401) {
+                    // La sesión expiró: volver a iniciar sesión y regresar a este equipo
+                    window.location.href = 'login.php?volver=' + encodeURIComponent(window.location.pathname + window.location.search);
+                    throw new Error('Sesión expirada');
+                }
                 if (!respuesta.ok) { throw new Error('HTTP ' + respuesta.status); }
                 return respuesta.json();
             })

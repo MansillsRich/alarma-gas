@@ -1,7 +1,7 @@
 <?php
 // =====================================================================
-//  Funciones compartidas: conexión a la base de datos, respuestas JSON
-//  y validación de los datos que llegan desde la ESP32.
+//  Funciones compartidas: conexión a la base de datos, respuestas JSON,
+//  validaciones y utilidades para las páginas.
 //  Este archivo está fuera de public/, así que no es accesible por web.
 // =====================================================================
 
@@ -11,12 +11,59 @@ if (!file_exists(__DIR__ . '/config.php')) {
 }
 require_once __DIR__ . '/config.php';
 
+// Valores por defecto para un config.php creado con una versión anterior
+if (!defined('NOMBRE_SITIO')) {
+    define('NOMBRE_SITIO', 'Alarma de Gas');
+}
+if (!defined('SEGUNDOS_SIN_DATOS')) {
+    define('SEGUNDOS_SIN_DATOS', 10);
+}
+if (!defined('TEMP_ALERTA')) {
+    define('TEMP_ALERTA', 40);
+}
+if (!defined('REGISTRO_ABIERTO')) {
+    define('REGISTRO_ABIERTO', true);
+}
+if (!defined('ZONA_HORARIA')) {
+    define('ZONA_HORARIA', 'America/Santiago');
+}
+date_default_timezone_set(ZONA_HORARIA);
+
 function conectar_bd()
 {
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
     $conexion = mysqli_connect(DB_HOST, DB_USUARIO, DB_CLAVE, DB_NOMBRE);
     mysqli_set_charset($conexion, 'utf8mb4');
     return $conexion;
+}
+
+// Ejecuta una consulta preparada.
+// Devuelve el resultado en un SELECT, o la cantidad de filas afectadas en
+// INSERT, UPDATE y DELETE.
+// $tipos y $valores siguen el formato de mysqli_stmt_bind_param: 'sis', [...]
+function consultar($bd, $sql, $tipos = '', $valores = [])
+{
+    $sentencia = mysqli_prepare($bd, $sql);
+    if ($tipos !== '') {
+        mysqli_stmt_bind_param($sentencia, $tipos, ...$valores);
+    }
+    mysqli_stmt_execute($sentencia);
+    $resultado = mysqli_stmt_get_result($sentencia);
+    $afectadas = mysqli_stmt_affected_rows($sentencia);
+    mysqli_stmt_close($sentencia);
+    return $resultado === false ? (int) $afectadas : $resultado;
+}
+
+function consultar_fila($bd, $sql, $tipos = '', $valores = [])
+{
+    $resultado = consultar($bd, $sql, $tipos, $valores);
+    return $resultado instanceof mysqli_result ? mysqli_fetch_assoc($resultado) : null;
+}
+
+function consultar_todas($bd, $sql, $tipos = '', $valores = [])
+{
+    $resultado = consultar($bd, $sql, $tipos, $valores);
+    return $resultado instanceof mysqli_result ? mysqli_fetch_all($resultado, MYSQLI_ASSOC) : [];
 }
 
 function responder_json($datos, $codigo = 200)
@@ -31,6 +78,24 @@ function responder_json($datos, $codigo = 200)
 function registrar_error($contexto, $error)
 {
     error_log('[alarma-gas] ' . $contexto . ': ' . $error->getMessage());
+}
+
+// Escapa texto para mostrarlo en HTML
+function e($texto)
+{
+    return htmlspecialchars((string) $texto, ENT_QUOTES, 'UTF-8');
+}
+
+function redirigir($ruta)
+{
+    header('Location: ' . $ruta);
+    exit;
+}
+
+function es_local()
+{
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+    return $ip === '127.0.0.1' || $ip === '::1';
 }
 
 function dispositivo_valido($id)
@@ -67,14 +132,44 @@ function leer_decimal($valor, $minimo, $maximo)
     return $numero;
 }
 
-// Acepta "cerrada"/"abierta", 1/0 o true/false. Devuelve 1 (cerrada), 0 (abierta) o null.
-function leer_valvula($valor)
+// Texto de un formulario: sin espacios a los lados y con largo máximo.
+function texto_formulario($clave, $largo_maximo)
 {
-    if ($valor === 'cerrada') {
-        return 1;
+    $valor = trim((string) ($_POST[$clave] ?? ''));
+    $valor = preg_replace('/\s+/u', ' ', $valor);
+    return mb_substr($valor, 0, $largo_maximo);
+}
+
+function telefono_valido($telefono)
+{
+    return $telefono === '' || preg_match('/^\+?[0-9 ()-]{6,20}$/', $telefono) === 1;
+}
+
+// Enlace tel: con solo dígitos y el signo +
+function enlace_telefono($telefono)
+{
+    return 'tel:' . preg_replace('/[^0-9+]/', '', $telefono);
+}
+
+// Código aleatorio sin caracteres que se confunden (0/O, 1/I/L)
+function codigo_aleatorio($largo)
+{
+    $alfabeto = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    $codigo = '';
+    for ($i = 0; $i < $largo; $i++) {
+        $codigo .= $alfabeto[random_int(0, strlen($alfabeto) - 1)];
     }
-    if ($valor === 'abierta') {
-        return 0;
-    }
-    return leer_entero($valor, 0, 1);
+    return $codigo;
+}
+
+// "ab12cd34" -> "AB12-CD34"
+function formato_codigo($codigo)
+{
+    return substr($codigo, 0, 4) . '-' . substr($codigo, 4);
+}
+
+// Lo que escribe el usuario ("ab12-cd34", "AB12 CD34") -> "AB12CD34"
+function normalizar_codigo($texto)
+{
+    return strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $texto));
 }

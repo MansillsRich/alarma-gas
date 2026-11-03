@@ -66,7 +66,7 @@ if command -v emqx >/dev/null 2>&1; then
     echo "EMQX ya está instalado."
 else
     curl -s https://packagecloud.io/install/repositories/emqx/emqx-enterprise5/script.deb.sh | bash
-    apt-get install -y -q emqx
+    apt-get install -y -q emqx-enterprise
 fi
 systemctl enable --now emqx
 sleep 3
@@ -120,7 +120,10 @@ php "$SERVIDOR_DIR/migrar.php"
 
 # ---------------------------------------------------------------------
 paso "7/7 Sitio web en Apache"
-cat > /etc/apache2/sites-available/alarma-gas.conf <<EOF
+SITIO=/etc/apache2/sites-available/alarma-gas.conf
+# Si ya existe no se toca: https.sh le agrega el dominio y la redirección a HTTPS
+if [ ! -f "$SITIO" ]; then
+    cat > "$SITIO" <<EOF
 <VirtualHost *:80>
     DocumentRoot $PUBLIC_DIR
 
@@ -134,6 +137,9 @@ cat > /etc/apache2/sites-available/alarma-gas.conf <<EOF
     CustomLog \${APACHE_LOG_DIR}/alarma-gas-access.log combined
 </VirtualHost>
 EOF
+else
+    echo "El sitio ya estaba configurado en $SITIO; no se modificó."
+fi
 echo "ServerName localhost" > /etc/apache2/conf-available/servername.conf
 a2enconf -q servername >/dev/null
 a2dissite -q 000-default >/dev/null 2>&1 || true
@@ -145,11 +151,12 @@ systemctl reload apache2 || systemctl restart apache2
 # ---------------------------------------------------------------------
 paso "Verificación"
 sleep 1
-api="$(curl -s http://127.0.0.1/api.php || true)"
-case "$api" in
-    *'"ok":true'*) echo "OK  api.php responde y lee la base de datos." ;;
-    *) echo "REVISAR  api.php respondió: ${api:0:200}" ;;
-esac
+login="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/login.php || true)"
+if [ "$login" = "200" ]; then
+    echo "OK  la página de inicio de sesión responde."
+else
+    echo "REVISAR  login.php devolvió HTTP $login (se esperaba 200). Mira: sudo tail /var/log/apache2/alarma-gas-error.log"
+fi
 # Un POST vacío con el token correcto debe ser rechazado por datos (422), no por clave (401):
 codigo="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Token: $WEBHOOK_TOKEN" \
     -H 'Content-Type: application/json' -d '{"topic":"alarma-gas/prueba/telemetria","payload":"{}"}' \
@@ -167,16 +174,14 @@ cat <<EOF
 =====================================================================
  Instalación terminada
 =====================================================================
- Dashboard:          http://$IP_PUBLICA/
- Panel de EMQX:      http://$IP_PUBLICA:18083   (abre el puerto 18083 solo para tu IP)
+ Plataforma:         http://$IP_PUBLICA/
+ Panel de EMQX:      túnel SSH (ver README) o http://$IP_PUBLICA:18083 solo para tu IP
 
- Falta configurar en el panel de EMQX (ver README, paso 2.4):
-   - Autenticación: usuarios esp32_01 y tester
-   - Webhook:
-       URL:      http://127.0.0.1/ingest.php
-       Método:   POST
-       Cabecera: X-Token = $WEBHOOK_TOKEN
-       Tópico:   alarma-gas/+/telemetria
+ Pasos que faltan (ver README):
+   1. Cuenta de administrador:  php servidor/crear_admin.php tu@correo.cl
+   2. HTTPS gratuito:           sudo bash servidor/https.sh tu-nombre.duckdns.org
+   3. En el panel de EMQX, el webhook y la autenticación de equipos con:
+        Cabecera X-Token = $WEBHOOK_TOKEN
 
  Para volver a ver el token:  sudo cat $CREDENCIALES
 =====================================================================

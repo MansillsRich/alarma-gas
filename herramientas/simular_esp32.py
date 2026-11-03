@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """
-Simulador de la ESP32 de la alarma de gas.
+Simulador de la ESP32 del detector de gas.
 
-Publica en EMQX los mismos mensajes que envía la placa, para probar el
-dashboard sin tener el hardware armado. Repite este escenario:
-  calentamiento -> normal -> fuga de gas (se cierra la llave) -> gas normal
-  -> rearme (se abre la llave) -> normal ...
+Publica en EMQX los mismos mensajes que envía la placa, para probar la
+plataforma sin tener el hardware armado. Repite este escenario:
+  calentamiento -> normal -> fuga de gas -> gas normal -> normal ...
 
-Instalación (una vez):   pip3 install paho-mqtt
+El equipo simulado debe estar registrado en el panel de administración
+(menú Equipos); si no, la plataforma descarta sus datos.
+
+Instalación en el Mac (una vez):
+  python3 -m venv ~/.venvs/alarma-gas
+  ~/.venvs/alarma-gas/bin/pip install paho-mqtt
 Uso:
-  python3 herramientas/simular_esp32.py --clave LA_CLAVE_DE_tester
-  python3 herramientas/simular_esp32.py --host 18.117.23.5 --usuario tester --clave ... --fuga-cada 60
+  ~/.venvs/alarma-gas/bin/python herramientas/simular_esp32.py --usuario tester --clave 'CLAVE'
+  ~/.venvs/alarma-gas/bin/python herramientas/simular_esp32.py --equipo ag-7k3p92 --usuario ag-7k3p92 --clave 'CLAVE_MQTT'
 """
 
 import argparse
@@ -34,7 +38,7 @@ def crear_cliente(id_cliente):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Simula la ESP32 de la alarma de gas.")
+    parser = argparse.ArgumentParser(description="Simula la ESP32 del detector de gas.")
     parser.add_argument("--host", default="18.117.23.5", help="IP o nombre del broker EMQX")
     parser.add_argument("--puerto", type=int, default=1883)
     parser.add_argument("--usuario", default="tester", help="usuario MQTT creado en EMQX")
@@ -44,7 +48,6 @@ def main():
     parser.add_argument("--umbral", type=int, default=1800)
     parser.add_argument("--fuga-cada", type=int, default=60, help="segundos entre una fuga y la siguiente")
     parser.add_argument("--fuga-dura", type=int, default=12, help="segundos que dura cada fuga")
-    parser.add_argument("--rearme-tras", type=int, default=12, help="segundos tras la fuga hasta el rearme")
     args = parser.parse_args()
 
     topico = "alarma-gas/%s/telemetria" % args.equipo
@@ -67,7 +70,6 @@ def main():
     humedad = 55.0
     gas = 380
     alarma = False
-    valvula_cerrada = False
     histeresis = 150
     calentamiento = 6
 
@@ -89,22 +91,18 @@ def main():
             if not calentando:
                 if not alarma and gas >= args.umbral:
                     alarma = True
-                    valvula_cerrada = True
                 elif alarma and gas < args.umbral - histeresis:
                     alarma = False
-            rearme = 20 + args.fuga_dura + args.rearme_tras
-            if valvula_cerrada and not alarma and ciclo >= rearme:
-                valvula_cerrada = False
 
             mensaje = {
                 "gas": gas,
                 "umbral": args.umbral,
                 "temp": round(temperatura, 1),
                 "hum": round(humedad, 1),
-                "valvula": "cerrada" if valvula_cerrada else "abierta",
                 "alarma": 1 if alarma else 0,
                 "calentando": 1 if calentando else 0,
                 "uptime": int(t),
+                "rssi": random.randint(-68, -52),
             }
             texto = json.dumps(mensaje, separators=(",", ":"))
             cliente.publish(topico, texto)
