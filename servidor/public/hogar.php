@@ -147,16 +147,18 @@ try {
                 consultar($bd, 'UPDATE dispositivos SET nombre = ? WHERE id = ? AND hogar_id = ?', 'sii', [$nombre, $dispositivo_id, $hogar_id]);
                 avisar('exito', 'Cambiaste el nombre del equipo.');
             }
-            redirigir('hogar.php?id=' . $hogar_id);
+            redirigir(($_POST['volver'] ?? '') === 'equipo' ? 'dispositivo.php?id=' . $dispositivo_id : 'hogar.php?id=' . $hogar_id);
         } elseif ($accion === 'desvincular') {
             $dispositivo_id = (int) ($_POST['dispositivo_id'] ?? 0);
-            consultar(
+            $liberados = consultar(
                 $bd,
-                'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL WHERE id = ? AND hogar_id = ?',
+                'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL, desconectado = 0 WHERE id = ? AND hogar_id = ?',
                 'ii',
                 [$dispositivo_id, $hogar_id]
             );
-            avisar('exito', 'Desvinculaste el equipo. Su historial ya no se muestra en este hogar.');
+            if ($liberados === 1) {
+                avisar('exito', 'Desvinculaste el equipo. Quedó libre: cualquier cuenta puede agregarlo con el código o el QR de su caja.');
+            }
             redirigir('hogar.php?id=' . $hogar_id);
         } elseif ($accion === 'eliminar') {
             if (($_POST['confirmar'] ?? '') !== 'si') {
@@ -164,7 +166,7 @@ try {
                 redirigir('hogar.php?id=' . $hogar_id);
             }
             mysqli_begin_transaction($bd);
-            consultar($bd, 'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL WHERE hogar_id = ?', 'i', [$hogar_id]);
+            consultar($bd, 'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL, desconectado = 0 WHERE hogar_id = ?', 'i', [$hogar_id]);
             consultar($bd, 'DELETE FROM hogares WHERE id = ?', 'i', [$hogar_id]);
             mysqli_commit($bd);
             avisar('exito', 'Eliminaste el hogar. Sus equipos quedaron libres para vincularlos de nuevo.');
@@ -181,7 +183,8 @@ try {
     );
     $miembros = consultar_todas(
         $bd,
-        'SELECT u.id, u.nombre, u.email, m.rol FROM miembros_hogar m JOIN usuarios u ON u.id = m.usuario_id
+        'SELECT u.id, u.nombre, u.email, m.rol, u.telegram_chat_id IS NOT NULL AS con_telegram
+         FROM miembros_hogar m JOIN usuarios u ON u.id = m.usuario_id
          WHERE m.hogar_id = ? ORDER BY m.rol DESC, u.nombre',
         'i',
         [$hogar_id]
@@ -244,21 +247,21 @@ encabezado($hogar['nombre'], $usuario, 'panel');
                         </span>
                     </div>
                     <?php if ($es_titular): ?>
+                    <form method="post" onsubmit="return confirm('¿Desvincular este equipo? Este hogar dejará de ver sus datos y el equipo quedará libre para que otra cuenta lo agregue con el código de su caja.');">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="desvincular">
+                        <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
+                        <button type="submit" class="boton boton-peligro boton-chico">Desvincular</button>
+                    </form>
                     <details class="fila-acciones">
-                        <summary>Opciones</summary>
+                        <summary>Cambiar nombre</summary>
                         <form method="post" class="formulario formulario-linea">
                             <?= campo_csrf() ?>
                             <input type="hidden" name="accion" value="renombrar">
                             <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
                             <label for="nombre-<?= (int) $equipo['id'] ?>">Nombre</label>
                             <input id="nombre-<?= (int) $equipo['id'] ?>" name="nombre_equipo" maxlength="60" value="<?= e($equipo['nombre']) ?>">
-                            <button type="submit" class="boton">Renombrar</button>
-                        </form>
-                        <form method="post" onsubmit="return confirm('¿Desvincular este equipo? El hogar dejará de ver sus datos.');">
-                            <?= campo_csrf() ?>
-                            <input type="hidden" name="accion" value="desvincular">
-                            <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
-                            <button type="submit" class="boton boton-peligro">Desvincular equipo</button>
+                            <button type="submit" class="boton">Guardar nombre</button>
                         </form>
                     </details>
                     <?php endif; ?>
@@ -275,6 +278,7 @@ encabezado($hogar['nombre'], $usuario, 'panel');
                     <div class="fila-principal">
                         <span class="fila-titulo"><?= e($miembro['nombre']) ?><?= (int) $miembro['id'] === $usuario['id'] ? ' (tú)' : '' ?></span>
                         <span class="tenue"><?= $miembro['rol'] === 'titular' ? 'Titular' : 'Familiar' ?><?= $es_titular ? ' · ' . e($miembro['email']) : '' ?></span>
+                        <span class="tenue"><?= (int) $miembro['con_telegram'] === 1 ? 'Recibe avisos por Telegram' : 'Sin Telegram conectado' ?></span>
                     </div>
                     <?php if ($es_titular && $miembro['rol'] === 'familiar'): ?>
                     <form method="post" onsubmit="return confirm('¿Quitar a esta persona del hogar?');">

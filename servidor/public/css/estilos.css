@@ -380,7 +380,9 @@ p { margin: 0; }
     stroke-linejoin: round;
 }
 .evento[data-tipo="alarma"] .icono { stroke: var(--critico); }
-.evento[data-tipo="gas_normal"] .icono { stroke: var(--ok); }
+.evento[data-tipo="gas_normal"] .icono,
+.evento[data-tipo="conexion"] .icono { stroke: var(--ok); }
+.evento[data-tipo="desconexion"] .icono { stroke: var(--serio); }
 .evento-hora { color: var(--tinta-2); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 .evento-detalle { grid-column: 2; }
 .eventos-vacio { color: var(--tenue); margin-top: 12px; }
@@ -520,6 +522,7 @@ summary:focus-visible {
     gap: 20px;
     align-items: start;
 }
+.columnas > .tarjeta + .tarjeta { margin-top: 0; }
 .pila { display: grid; gap: 20px; }
 .pila .tarjeta + .tarjeta { margin-top: 0; }
 .tenue { color: var(--tinta-2); }
@@ -545,7 +548,7 @@ summary:focus-visible {
 .formulario-linea { grid-template-columns: 1fr; }
 .ayuda { margin: 0; font-size: 0.9rem; color: var(--tinta-2); }
 .casilla { display: flex; gap: 10px; align-items: center; font-weight: 400 !important; }
-.casilla input { width: 20px; height: 20px; }
+.casilla input { width: 20px; height: 20px; flex: none; }
 .entrada-codigo { font-size: 1.375rem !important; letter-spacing: 0.12em; text-transform: uppercase; }
 
 .boton {
@@ -674,6 +677,70 @@ code, .codigo { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace
 .tabla-datos td { padding: 10px 12px; border-bottom: 1px solid var(--linea); text-align: left; white-space: nowrap; }
 .tabla-datos th { color: var(--tinta-2); }
 .tabla-datos form { margin: 0; }
+.tabla-datos .acciones-tabla { display: flex; gap: 14px; align-items: center; }
+.boton-chico { min-height: 36px; padding: 6px 14px; font-size: 0.95rem; }
+
+/* ---------- Insignias (estado de Telegram, avisos) ---------- */
+.insignia {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    background: var(--neutro-suave);
+    color: var(--tinta-2);
+    white-space: nowrap;
+}
+.insignia-ok,
+.insignia-enviada { background: var(--ok-suave); color: var(--ok-texto); }
+.insignia-fallida { background: var(--critico-suave); color: var(--critico-texto); }
+.insignia-pendiente { background: var(--info-suave); color: var(--enlace); }
+
+/* ---------- Telegram (perfil) ---------- */
+.tarjeta-telegram { margin-top: 20px; }
+.tarjeta-telegram > p { max-width: 70ch; }
+.conectar-telegram {
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    margin-top: 16px;
+}
+.conectar-telegram .boton { margin-top: 12px; }
+.conectar-telegram .ayuda { margin-top: 8px; }
+.qr { width: 180px; max-width: 100%; aspect-ratio: 1; border: 1px solid var(--linea); border-radius: 8px; overflow: hidden; background: #ffffff; }
+.qr svg { display: block; width: 100%; height: 100%; }
+.pasos { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.grupo { margin: 14px 0 0; padding: 0; border: 0; display: grid; gap: 8px; min-width: 0; }
+.grupo legend { font-weight: 700; font-size: 1.0625rem; margin-bottom: 6px; padding: 0; }
+.grupo .ayuda { max-width: 70ch; }
+.formulario .grupo label:not(.casilla) { margin-top: 4px; }
+.casilla-con-hora { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.formulario .casilla-con-hora select { width: auto; }
+.acciones-telegram { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--linea); }
+.ultimos-avisos { margin-top: 20px; }
+.ultimos-avisos summary { cursor: pointer; color: var(--tinta-2); }
+.ultimos-avisos .lista-filas { margin-top: 10px; }
+.ultimos-avisos .fila-principal { min-width: 0; flex: 1; }
+
+/* ---------- Ajustes del equipo (dashboard) ---------- */
+.ajustes { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--linea); }
+.ajustes h2 { font-size: 1.25rem; font-weight: 700; margin-bottom: 14px; }
+.ajustes-grilla { display: grid; gap: 24px; }
+.ajustes-etiqueta { font-weight: 700; margin: 0 0 4px; }
+.ajustes .ayuda { margin-bottom: 10px; max-width: 60ch; }
+
+/* ---------- Vincular con QR ---------- */
+.aviso-qr {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    margin-bottom: 18px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--info-suave);
+}
+.aviso-qr .icono { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--enlace); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.codigo-leido { font-size: 1.375rem; font-weight: 700; letter-spacing: 0.12em; }
 
 /* ---------- Llamadas de emergencia (solo durante PELIGRO) ---------- */
 .emergencia {
@@ -699,6 +766,38 @@ code, .codigo { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace
 .boton-llamar-secundario { background: var(--superficie); color: var(--tinta); border: 1px solid var(--borde-campo); }
 .boton-llamar-secundario .icono { stroke: var(--tinta); }
 
+/* ---------- Etiquetas QR para la caja (etiqueta.php) ---------- */
+.etiquetas { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 24px; }
+.etiqueta {
+    width: 92mm;
+    max-width: 100%;
+    padding: 5mm;
+    display: grid;
+    gap: 3mm;
+    color: #1d2a33;
+    background: #ffffff;
+    border: 1px dashed #9aa6ad;
+    border-radius: 3mm;
+    break-inside: avoid;
+}
+.etiqueta-marca { display: flex; align-items: center; gap: 2mm; font-weight: 700; font-size: 11pt; }
+.etiqueta-marca .marca-icono { width: 6mm; height: 6mm; stroke: #2a78d6; }
+.etiqueta-marca .marca-icono path + path { stroke: #1d2a33; }
+.etiqueta-cuerpo { display: grid; grid-template-columns: 34mm 1fr; gap: 4mm; align-items: center; }
+.etiqueta .qr { width: 34mm; border: 0; border-radius: 0; }
+.etiqueta-titulo { margin: 0 0 1.5mm; font-weight: 700; font-size: 12pt; }
+.etiqueta ol { margin: 0; padding-left: 4.5mm; font-size: 9.5pt; line-height: 1.35; }
+.etiqueta-pie { border-top: 1px solid #dde3e6; padding-top: 2.5mm; font-size: 8.5pt; }
+.etiqueta-pie p { margin: 0; overflow-wrap: anywhere; }
+.etiqueta-codigo { margin-top: 1.5mm !important; font-size: 17pt; font-weight: 700; letter-spacing: 0.12em; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.etiqueta-serie { color: #4f5d67; }
+
+@media print {
+    .barra, .pie, .no-imprimir, .aviso { display: none !important; }
+    body, .contenido { background: #ffffff; padding: 0; margin: 0; max-width: none; }
+    .etiquetas { margin: 0; gap: 6mm; }
+}
+
 /* ---------- Pantallas anchas ---------- */
 @media (min-width: 760px) {
     .lecturas { grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr); }
@@ -709,6 +808,8 @@ code, .codigo { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace
     .emergencia { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
     .evento { grid-template-columns: 22px 9.5rem 1fr; }
     .evento-detalle { grid-column: 3; }
+    .conectar-telegram { grid-template-columns: auto 1fr; }
+    .ajustes-grilla { grid-template-columns: 1fr 1fr; align-items: start; }
 }
 @media (min-width: 1000px) {
     .graficos { grid-template-columns: 1fr 1fr; }
@@ -717,3 +818,11 @@ code, .codigo { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace
 @media (prefers-reduced-motion: reduce) {
     .medidor-aguja { transition: none; }
 }
+.boton-ancho { width: 100%; }
+.campo-condicional { display: grid; gap: 6px; margin-top: 10px; }
+.campo-condicional[hidden] { display: none; }
+.ayuda-qr { margin-bottom: 18px; }
+.grupo input:not([type="checkbox"]) { max-width: 420px; }
+.acceso-registro { margin: 0 0 20px; }
+.acceso-separador { margin: 0 0 12px; color: var(--tinta-2); text-align: center; }
+.pagina-etiqueta .acciones { margin-top: 16px; }

@@ -11,7 +11,7 @@
 //  Solo se guardan datos de equipos registrados en el panel de administración.
 // =====================================================================
 
-require_once __DIR__ . '/../funciones.php';
+require_once __DIR__ . '/../avisos.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     responder_json(['ok' => false, 'error' => 'Este endpoint solo acepta POST.'], 405);
@@ -75,11 +75,11 @@ if ($calentando === null) {
 try {
     $bd = conectar_bd();
 
-    $equipo = consultar_fila($bd, 'SELECT id FROM dispositivos WHERE serial = ?', 's', [$serial]);
+    $equipo = consultar_fila($bd, 'SELECT id, desconectado FROM dispositivos WHERE serial = ?', 's', [$serial]);
     if (!$equipo) {
         responder_json(['ok' => false, 'error' => 'Equipo no registrado. Regístralo en el panel de administración.'], 404);
     }
-    consultar($bd, 'UPDATE dispositivos SET ultima_conexion = NOW() WHERE id = ?', 'i', [$equipo['id']]);
+    consultar($bd, 'UPDATE dispositivos SET ultima_conexion = NOW(), desconectado = 0 WHERE id = ?', 'i', [$equipo['id']]);
 
     // Estado anterior del equipo, para detectar cambios y registrar eventos
     $anterior = consultar_fila(
@@ -101,7 +101,11 @@ try {
     $eventos = [];
     $alarma_antes = $anterior ? (int) $anterior['alarma'] : 0;
     $reinicio = $anterior && $uptime !== null && $anterior['uptime_s'] !== null && $uptime < (int) $anterior['uptime_s'];
+    $volvio = (int) $equipo['desconectado'] === 1;     // bot.php avisó que estaba sin conexión
 
+    if ($volvio) {
+        $eventos[] = ['conexion', 'El equipo volvió a enviar datos.'];
+    }
     if ($reinicio) {
         // Tras un reinicio el MQ-2 vuelve a calentar, así que no se comparan alertas con el estado anterior.
         $eventos[] = ['reinicio', 'El equipo se reinició (posible corte de luz o desconexión).'];
@@ -112,14 +116,45 @@ try {
         $eventos[] = ['gas_normal', 'El gas volvió a un nivel normal.'];
     }
 
-    if ($eventos) {
-        foreach ($eventos as $evento) {
-            consultar(
+    foreach ($eventos as $evento) {
+        $tipo = $evento[0];
+        $datos_aviso = ['gas' => $gas, 'umbral' => $umbral];
+
+        if ($tipo === 'alarma') {
+            // Si el gas sube y baja varias veces seguidas, se llama solo la primera vez
+            $reciente = consultar_fila(
                 $bd,
-                'INSERT INTO eventos (dispositivo, tipo, detalle, gas) VALUES (?, ?, ?, ?)',
-                'sssi',
-                [$serial, $evento[0], $evento[1], $gas]
+                'SELECT COUNT(*) AS n FROM eventos WHERE dispositivo = ? AND tipo = \'alarma\' AND registrado_en >= NOW() - INTERVAL 10 MINUTE',
+                's',
+                [$serial]
             );
+            $datos_aviso['sin_llamada'] = (int) $reciente['n'] > 0;
+        } elseif ($tipo === 'gas_normal') {
+            $inicio = consultar_fila(
+                $bd,
+                'SELECT TIMESTAMPDIFF(MINUTE, registrado_en, NOW()) AS minutos FROM eventos
+                 WHERE dispositivo = ? AND tipo = \'alarma\' ORDER BY id DESC LIMIT 1',
+                's',
+                [$serial]
+            );
+            if ($inicio) {
+                $datos_aviso['minutos'] = max(1, (int) $inicio['minutos']);
+            }
+        } elseif ($tipo === 'conexion') {
+            $datos_aviso['reinicio'] = $reinicio;
+        }
+
+        consultar(
+            $bd,
+            'INSERT INTO eventos (dispositivo, tipo, detalle, gas) VALUES (?, ?, ?, ?)',
+            'sssi',
+            [$serial, $tipo, $evento[1], $gas]
+        );
+
+        // Avisos por Telegram (los envía bot.php). Si el equipo vuelve tras un corte,
+        // el aviso de reconexión ya cuenta el reinicio y no se manda otro.
+        if (!($tipo === 'reinicio' && $volvio)) {
+            avisar_evento($bd, $serial, $tipo, $datos_aviso);
         }
     }
 } catch (mysqli_sql_exception $error) {

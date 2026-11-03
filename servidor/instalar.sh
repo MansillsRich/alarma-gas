@@ -182,6 +182,7 @@ cat <<EOF
    2. HTTPS gratuito:           sudo bash servidor/https.sh tu-nombre.duckdns.org
    3. En el panel de EMQX, el webhook y la autenticación de equipos con:
         Cabecera X-Token = $WEBHOOK_TOKEN
+   4. Avisos por Telegram:      sudo bash servidor/telegram.sh TOKEN_DE_BOTFATHER
 
  Para volver a ver el token:  sudo cat $CREDENCIALES
 =====================================================================

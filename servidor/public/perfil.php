@@ -1,12 +1,21 @@
 <?php
 // =====================================================================
-//  perfil.php - Datos personales y cambio de contraseña
+//  perfil.php - Datos personales, contraseña y avisos por Telegram
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
+require_once __DIR__ . '/../avisos.php';
 
 $usuario = exigir_sesion();
 $errores_datos = [];
 $errores_clave = [];
+$errores_telegram = [];
+$bot_listo = telegram_configurado() && TELEGRAM_BOT !== '';
+
+// "@usuario" o "+56912345678": lo que CallMeBot necesita para llamar por Telegram
+function usuario_telegram_valido($texto)
+{
+    return preg_match('/^@[A-Za-z0-9_]{5,32}$/', $texto) === 1 || preg_match('/^\+[0-9]{8,15}$/', $texto) === 1;
+}
 
 try {
     $bd = conectar_bd();
@@ -49,10 +58,96 @@ try {
                 avisar('exito', 'Cambiaste tu contraseña.');
                 redirigir('perfil.php');
             }
+        } elseif (str_starts_with($accion, 'telegram_') && !$bot_listo) {
+            avisar('error', 'El bot de Telegram todavía no está configurado en el servidor.');
+            redirigir('perfil.php#telegram');
+        } elseif ($accion === 'telegram_conectar') {
+            // Enlace de un solo uso: t.me/<bot>?start=<token>
+            consultar(
+                $bd,
+                'UPDATE usuarios SET telegram_token = ?, telegram_token_creado = NOW() WHERE id = ?',
+                'si',
+                [codigo_aleatorio(16), $usuario['id']]
+            );
+            redirigir('perfil.php#telegram');
+        } elseif ($accion === 'telegram_preferencias') {
+            $alias = trim(texto_formulario('telegram_usuario', 40));
+            if ($alias !== '' && $alias[0] !== '@' && $alias[0] !== '+') {
+                $alias = '@' . $alias;
+            }
+            $alias = str_replace(' ', '', $alias);
+            $llamada = isset($_POST['aviso_llamada']) ? 1 : 0;
+            $hora = leer_entero($_POST['resumen_hora'] ?? null, 0, 23);
+            if ($alias !== '' && !usuario_telegram_valido($alias)) {
+                $errores_telegram[] = 'Escribe tu usuario de Telegram como @usuario (5 a 32 letras, números o _) o tu número como +56912345678.';
+            }
+            if ($llamada === 1 && $alias === '') {
+                $errores_telegram[] = 'Para recibir llamadas escribe tu usuario de Telegram.';
+            }
+            if ($hora === null) {
+                $errores_telegram[] = 'Elige la hora del resumen.';
+            }
+            if (!$errores_telegram) {
+                consultar(
+                    $bd,
+                    'UPDATE usuarios SET telegram_usuario = NULLIF(?, \'\'), aviso_informativo = ?, aviso_resumen = ?,
+                            resumen_hora = ?, aviso_llamada = ?
+                     WHERE id = ?',
+                    'siiiii',
+                    [$alias, isset($_POST['aviso_informativo']) ? 1 : 0, isset($_POST['aviso_resumen']) ? 1 : 0, $hora, $llamada, $usuario['id']]
+                );
+                avisar('exito', 'Guardamos tus preferencias de avisos.');
+                redirigir('perfil.php#telegram');
+            }
+        } elseif ($accion === 'telegram_prueba') {
+            encolar($bd, $usuario['id'], 'telegram', "🔔 <b>Mensaje de prueba</b>\nSi lees esto, los avisos del detector de gas te llegarán aquí.");
+            avisar('exito', 'Enviamos un mensaje de prueba a tu Telegram. Debería llegar en unos segundos.');
+            redirigir('perfil.php#telegram');
+        } elseif ($accion === 'telegram_llamada_prueba') {
+            // Máximo una llamada de prueba cada 5 minutos (CallMeBot es un servicio compartido)
+            $reciente = consultar_fila(
+                $bd,
+                'SELECT COUNT(*) AS n FROM notificaciones WHERE usuario_id = ? AND canal = \'llamada\' AND creado_en >= NOW() - INTERVAL 5 MINUTE',
+                'i',
+                [$usuario['id']]
+            );
+            $alias = consultar_fila($bd, 'SELECT telegram_usuario FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['telegram_usuario'];
+            if (!$alias) {
+                avisar('error', 'Primero guarda tu usuario de Telegram.');
+            } elseif ((int) $reciente['n'] > 0) {
+                avisar('error', 'Hace menos de 5 minutos se pidió una llamada a tu Telegram. Espera unos minutos antes de probar de nuevo.');
+            } else {
+                encolar($bd, $usuario['id'], 'llamada', 'Hola, esta es una llamada de prueba del detector de gas. Si la escuchas, las alertas te llamarán así.');
+                avisar('exito', 'Pedimos la llamada de prueba. Puede tardar hasta un minuto en sonar en Telegram.');
+            }
+            redirigir('perfil.php#telegram');
+        } elseif ($accion === 'telegram_desconectar') {
+            $chat = consultar_fila($bd, 'SELECT telegram_chat_id FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['telegram_chat_id'];
+            consultar($bd, 'UPDATE usuarios SET telegram_chat_id = NULL, aviso_llamada = 0 WHERE id = ?', 'i', [$usuario['id']]);
+            if ($chat !== null) {
+                enviar_telegram((int) $chat, 'Desconectaste este chat desde la plataforma. Ya no recibirás avisos aquí.');
+            }
+            avisar('exito', 'Desconectaste Telegram. Ya no recibirás avisos.');
+            redirigir('perfil.php#telegram');
         }
     }
 
-    $perfil = consultar_fila($bd, 'SELECT email, nombre, telefono, creado_en FROM usuarios WHERE id = ?', 'i', [$usuario['id']]);
+    $perfil = consultar_fila(
+        $bd,
+        'SELECT email, nombre, telefono, creado_en, telegram_chat_id, telegram_usuario, aviso_informativo, aviso_llamada,
+                aviso_resumen, resumen_hora,
+                IF(telegram_token_creado >= NOW() - INTERVAL 30 MINUTE, telegram_token, NULL) AS telegram_token
+         FROM usuarios WHERE id = ?',
+        'i',
+        [$usuario['id']]
+    );
+    $ultimos_avisos = consultar_todas(
+        $bd,
+        'SELECT canal, texto, estado, error, UNIX_TIMESTAMP(creado_en) AS ts FROM notificaciones
+         WHERE usuario_id = ? ORDER BY id DESC LIMIT 5',
+        'i',
+        [$usuario['id']]
+    );
 } catch (mysqli_sql_exception $error) {
     registrar_error('perfil', $error);
     http_response_code(500);
@@ -63,6 +158,16 @@ try {
 $reenvio = ($_POST['accion'] ?? '') === 'datos';
 $nombre = $reenvio ? texto_formulario('nombre', 80) : $perfil['nombre'];
 $telefono = $reenvio ? texto_formulario('telefono', 30) : (string) $perfil['telefono'];
+$reenvio_tg = ($_POST['accion'] ?? '') === 'telegram_preferencias';
+$tg = [
+    'usuario'     => $reenvio_tg ? texto_formulario('telegram_usuario', 40) : (string) $perfil['telegram_usuario'],
+    'informativo' => $reenvio_tg ? isset($_POST['aviso_informativo']) : (int) $perfil['aviso_informativo'] === 1,
+    'resumen'     => $reenvio_tg ? isset($_POST['aviso_resumen']) : (int) $perfil['aviso_resumen'] === 1,
+    'llamada'     => $reenvio_tg ? isset($_POST['aviso_llamada']) : (int) $perfil['aviso_llamada'] === 1,
+    'hora'        => $reenvio_tg ? (int) ($_POST['resumen_hora'] ?? 21) : (int) $perfil['resumen_hora'],
+];
+$conectado = $perfil['telegram_chat_id'] !== null;
+$enlace_tg = ($bot_listo && $perfil['telegram_token']) ? 'https://t.me/' . TELEGRAM_BOT . '?start=' . $perfil['telegram_token'] : null;
 
 encabezado('Perfil', $usuario, 'perfil');
 ?>
@@ -102,5 +207,113 @@ encabezado('Perfil', $usuario, 'perfil');
         </form>
     </section>
 </div>
+
+<section class="tarjeta tarjeta-telegram" id="telegram" aria-labelledby="telegram-titulo">
+    <div class="tarjeta-cabecera">
+        <h2 id="telegram-titulo">Avisos por Telegram</h2>
+        <?php if ($conectado): ?><span class="insignia insignia-ok">Conectado</span><?php endif; ?>
+    </div>
+
+    <?php if (!$bot_listo): ?>
+        <p class="tenue">El bot de Telegram todavía no está configurado en el servidor.</p>
+        <?php if (!empty($usuario['es_admin'])): ?>
+        <p class="ayuda">Crea el bot con @BotFather y ejecuta en la instancia: <code>sudo bash servidor/telegram.sh TOKEN_DEL_BOT</code></p>
+        <?php endif; ?>
+    <?php elseif (!$conectado): ?>
+        <p>Recibe en Telegram las alertas de gas, los cortes de conexión y un resumen diario de tus detectores. Cada persona de la familia conecta su propio Telegram desde su cuenta.</p>
+        <?php if ($enlace_tg): ?>
+        <div class="conectar-telegram">
+            <div class="qr" data-qr="<?= e($enlace_tg) ?>" data-qr-titulo="Código QR para conectar Telegram"></div>
+            <div>
+                <ol class="pasos">
+                    <li>Toca el botón (o escanea el código con la cámara del celular).</li>
+                    <li>Se abre Telegram con el bot <strong>@<?= e(TELEGRAM_BOT) ?></strong>: toca <strong>Iniciar</strong>.</li>
+                    <li>Vuelve aquí y recarga la página.</li>
+                </ol>
+                <a class="boton boton-principal" href="<?= e($enlace_tg) ?>" target="_blank" rel="noopener">Abrir Telegram</a>
+                <p class="ayuda">El enlace sirve una sola vez y dura 30 minutos.</p>
+            </div>
+        </div>
+        <?php else: ?>
+        <form method="post">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="accion" value="telegram_conectar">
+            <button type="submit" class="boton boton-principal">Conectar Telegram</button>
+        </form>
+        <?php endif; ?>
+    <?php else: ?>
+        <p>Las alertas de gas y de desconexión de tus hogares te llegan por Telegram<?= $perfil['telegram_usuario'] ? ' (' . e($perfil['telegram_usuario']) . ')' : '' ?>. También puedes escribirle al bot <strong>/estado</strong> o <strong>/resumen</strong>.</p>
+
+        <?php errores_formulario($errores_telegram); ?>
+        <form method="post" class="formulario">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="accion" value="telegram_preferencias">
+
+            <fieldset class="grupo">
+                <legend>Qué avisos recibir</legend>
+                <label class="casilla"><input type="checkbox" checked disabled> <span>Alertas de gas, equipo sin conexión y su normalización <span class="opcional">(siempre)</span></span></label>
+                <label class="casilla"><input type="checkbox" name="aviso_informativo" value="1"<?= $tg['informativo'] ? ' checked' : '' ?>> Reinicios del equipo (por ejemplo, después de un corte de luz)</label>
+                <div class="casilla-con-hora">
+                    <label class="casilla"><input type="checkbox" name="aviso_resumen" value="1"<?= $tg['resumen'] ? ' checked' : '' ?>> Resumen diario: alertas del día, temperatura, humedad y cortes</label>
+                    <label for="resumen_hora" class="oculto">Hora del resumen</label>
+                    <select id="resumen_hora" name="resumen_hora">
+                        <?php for ($h = 0; $h < 24; $h++): ?>
+                        <option value="<?= $h ?>"<?= $h === $tg['hora'] ? ' selected' : '' ?>>a las <?= sprintf('%02d:00', $h) ?></option>
+                        <?php endfor; ?>
+                    </select>
+                </div>
+            </fieldset>
+
+            <fieldset class="grupo">
+                <legend>Llamada de voz en una alerta de gas</legend>
+                <p class="ayuda">Un bot te llama por Telegram y dice qué está pasando, para que no dependas de ver el mensaje. Usa el servicio gratuito CallMeBot: la llamada suena en la app de Telegram (no es una llamada telefónica normal).</p>
+                <label for="telegram_usuario">Tu usuario de Telegram</label>
+                <input id="telegram_usuario" name="telegram_usuario" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@tu_usuario" value="<?= e($tg['usuario']) ?>">
+                <p class="ayuda">Antes de activar la llamada, autoriza a CallMeBot una sola vez: abre <a href="https://t.me/CallMeBot_txtbot" target="_blank" rel="noopener">@CallMeBot_txtbot</a> en Telegram y toca <strong>Iniciar</strong>.</p>
+                <label class="casilla"><input type="checkbox" name="aviso_llamada" value="1"<?= $tg['llamada'] ? ' checked' : '' ?>> Llamarme cuando se detecte gas</label>
+            </fieldset>
+
+            <button type="submit" class="boton boton-principal">Guardar preferencias</button>
+        </form>
+
+        <div class="acciones acciones-telegram">
+            <form method="post">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="telegram_prueba">
+                <button type="submit" class="boton">Enviar mensaje de prueba</button>
+            </form>
+            <?php if ($perfil['telegram_usuario']): ?>
+            <form method="post">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="telegram_llamada_prueba">
+                <button type="submit" class="boton">Probar la llamada</button>
+            </form>
+            <?php endif; ?>
+            <form method="post" onsubmit="return confirm('¿Desconectar Telegram? Dejarás de recibir los avisos.');">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="telegram_desconectar">
+                <button type="submit" class="boton boton-peligro">Desconectar Telegram</button>
+            </form>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($ultimos_avisos): ?>
+    <details class="ultimos-avisos">
+        <summary>Últimos avisos enviados</summary>
+        <ul class="lista-filas">
+        <?php foreach ($ultimos_avisos as $aviso): ?>
+            <li>
+                <div class="fila-principal">
+                    <span class="fila-titulo"><?= $aviso['canal'] === 'llamada' ? 'Llamada' : 'Mensaje' ?> · <?= e(date('d/m H:i', (int) $aviso['ts'])) ?></span>
+                    <span class="tenue"><?= e(mb_strimwidth(strip_tags($aviso['texto']), 0, 90, '…')) ?></span>
+                    <?php if ($aviso['error']): ?><span class="ayuda"><?= e($aviso['error']) ?></span><?php endif; ?>
+                </div>
+                <span class="insignia insignia-<?= e($aviso['estado']) ?>"><?= ['pendiente' => 'En cola', 'enviada' => 'Enviado', 'fallida' => 'No enviado'][$aviso['estado']] ?></span>
+            </li>
+        <?php endforeach; ?>
+        </ul>
+    </details>
+    <?php endif; ?>
+</section>
 <?php
-pie();
+pie($enlace_tg ? ['vendor/qrcode.js', 'js/qr.js'] : []);

@@ -2,7 +2,8 @@
 // =====================================================================
 //  admin.php - Alta de equipos (solo administradores)
 //  Cada equipo recibe un código de serie, una clave MQTT y un código de
-//  vinculación para la caja. La clave MQTT se muestra una sola vez.
+//  vinculación para la caja (con su etiqueta QR en etiqueta.php).
+//  La clave MQTT se muestra una sola vez.
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
 
@@ -24,7 +25,7 @@ function crear_equipo($bd, $serial)
                 'sss',
                 [$serial_final, $codigo, password_hash($clave, PASSWORD_DEFAULT)]
             );
-            return ['serial' => $serial_final, 'clave' => $clave, 'codigo' => $codigo];
+            return ['id' => (int) mysqli_insert_id($bd), 'serial' => $serial_final, 'clave' => $clave, 'codigo' => $codigo];
         } catch (mysqli_sql_exception $error) {
             if ($error->getCode() !== 1062) {      // 1062 = valor duplicado
                 throw $error;
@@ -60,14 +61,27 @@ try {
             if ($fila) {
                 $clave = bin2hex(random_bytes(12));
                 consultar($bd, 'UPDATE dispositivos SET mqtt_clave_hash = ? WHERE id = ?', 'si', [password_hash($clave, PASSWORD_DEFAULT), $dispositivo_id]);
-                $credenciales = ['serial' => $fila['serial'], 'clave' => $clave, 'codigo' => $fila['codigo_vinculacion'], 'renovada' => true];
+                $credenciales = ['id' => $dispositivo_id, 'serial' => $fila['serial'], 'clave' => $clave, 'codigo' => $fila['codigo_vinculacion'], 'renovada' => true];
             }
+        } elseif ($accion === 'liberar') {
+            // Quita el equipo de su hogar (por ejemplo, para entregarlo a otra persona)
+            $dispositivo_id = (int) ($_POST['dispositivo_id'] ?? 0);
+            $liberados = consultar(
+                $bd,
+                'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL, desconectado = 0 WHERE id = ? AND hogar_id IS NOT NULL',
+                'i',
+                [$dispositivo_id]
+            );
+            if ($liberados === 1) {
+                avisar('exito', 'El equipo quedó libre para vincularlo a otra cuenta.');
+            }
+            redirigir('admin.php');
         }
     }
 
     $equipos = consultar_todas(
         $bd,
-        'SELECT d.id, d.serial, d.codigo_vinculacion, d.nombre, h.nombre AS hogar_nombre,
+        'SELECT d.id, d.serial, d.codigo_vinculacion, d.nombre, d.hogar_id, h.nombre AS hogar_nombre,
                 UNIX_TIMESTAMP(d.ultima_conexion) AS ultima_ts, UNIX_TIMESTAMP(d.creado_en) AS creado_ts
          FROM dispositivos d LEFT JOIN hogares h ON h.id = d.hogar_id
          ORDER BY d.creado_en DESC, d.id DESC'
@@ -107,6 +121,7 @@ encabezado('Equipos', $usuario, 'admin');
 <pre class="codigo">#define ID_EQUIPO      "<?= e($credenciales['serial']) ?>"
 #define MQTT_USUARIO   ID_EQUIPO
 #define MQTT_CLAVE     "<?= e($credenciales['clave']) ?>"</pre>
+    <p><a class="boton" href="etiqueta.php?id=<?= (int) $credenciales['id'] ?>" target="_blank" rel="noopener">Imprimir etiqueta con QR para la caja</a></p>
 </section>
 <?php endif; ?>
 
@@ -147,12 +162,23 @@ encabezado('Equipos', $usuario, 'admin');
                     <td><?= $equipo['hogar_nombre'] ? e($equipo['hogar_nombre'] . ' · ' . $equipo['nombre']) : '<span class="tenue">Sin vincular</span>' ?></td>
                     <td><?= $equipo['ultima_ts'] === null ? '<span class="tenue">Nunca</span>' : e(date('d/m/Y H:i:s', (int) $equipo['ultima_ts'])) ?></td>
                     <td>
-                        <form method="post" onsubmit="return confirm('¿Generar una clave MQTT nueva? El equipo dejará de conectarse hasta que actualices su config.h.');">
-                            <?= campo_csrf() ?>
-                            <input type="hidden" name="accion" value="renovar_clave">
-                            <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
-                            <button type="submit" class="enlace-boton">Nueva clave MQTT</button>
-                        </form>
+                        <div class="acciones-tabla">
+                            <a href="etiqueta.php?id=<?= (int) $equipo['id'] ?>" target="_blank" rel="noopener">Etiqueta QR</a>
+                            <?php if ($equipo['hogar_id'] !== null): ?>
+                            <form method="post" onsubmit="return confirm('¿Liberar este equipo? Su hogar actual dejará de verlo y quedará disponible para otra cuenta.');">
+                                <?= campo_csrf() ?>
+                                <input type="hidden" name="accion" value="liberar">
+                                <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
+                                <button type="submit" class="enlace-boton">Liberar</button>
+                            </form>
+                            <?php endif; ?>
+                            <form method="post" onsubmit="return confirm('¿Generar una clave MQTT nueva? El equipo dejará de conectarse hasta que actualices su config.h.');">
+                                <?= campo_csrf() ?>
+                                <input type="hidden" name="accion" value="renovar_clave">
+                                <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
+                                <button type="submit" class="enlace-boton">Nueva clave MQTT</button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
             <?php endforeach; ?>

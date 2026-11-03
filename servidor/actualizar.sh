@@ -8,6 +8,7 @@
 #
 #  Los cambios en PHP, CSS y JS quedan activos al instante (no hay que
 #  reiniciar Apache). Si cambiaron las tablas, migrar.php las actualiza.
+#  Si el bot de Telegram está instalado, se reinicia para cargar el código nuevo.
 # =====================================================================
 set -euo pipefail
 
@@ -37,6 +38,11 @@ git pull --ff-only
 
 echo "==> Actualizando la base de datos"
 php servidor/migrar.php
+
+if systemctl is-enabled --quiet alarma-gas-bot 2>/dev/null; then
+    echo "==> Reiniciando el bot de Telegram"
+    sudo systemctl restart alarma-gas-bot
+fi
 
 echo "==> Listo. Último cambio:"
 git log -1 --pretty='    %h  %s  (%an, %ar)'

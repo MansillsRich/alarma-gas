@@ -11,6 +11,9 @@ if (usuario_actual()) {
 $errores = [];
 $nombre = '';
 $email = '';
+// Si llegó desde el QR de la caja, después de registrarse vuelve a vincular.php con el código
+$volver = destino_seguro($_GET['volver'] ?? $_POST['volver'] ?? '');
+$activando = str_starts_with($volver, '/vincular.php');
 
 if (REGISTRO_ABIERTO && es_post()) {
     verificar_csrf();
@@ -46,6 +49,10 @@ if (REGISTRO_ABIERTO && es_post()) {
                 );
                 $id = (int) mysqli_insert_id($bd);
                 abrir_sesion(['id' => $id, 'email' => $email, 'nombre' => $nombre, 'es_admin' => 0]);
+                if ($activando) {
+                    avisar('exito', 'Cuenta creada. Ahora agrega tu detector.');
+                    redirigir($volver);
+                }
                 avisar('exito', 'Cuenta creada. Ahora crea tu primer hogar.');
                 redirigir('hogar.php');
             }
@@ -63,10 +70,11 @@ encabezado('Crear cuenta', null, '', 'pagina-acceso');
     <?php if (!REGISTRO_ABIERTO): ?>
     <p class="acceso-intro">El registro está cerrado por ahora. Pide una cuenta al administrador.</p>
     <?php else: ?>
-    <p class="acceso-intro">Con tu cuenta podrás vincular tu detector y ver su estado desde cualquier lugar.</p>
+    <p class="acceso-intro"><?= $activando ? 'Crea tu cuenta y enseguida agregamos tu detector con el código de la caja.' : 'Con tu cuenta podrás vincular tu detector y ver su estado desde cualquier lugar.' ?></p>
     <?php errores_formulario($errores); ?>
     <form method="post" class="formulario" novalidate>
         <?= campo_csrf() ?>
+        <?php if ($activando): ?><input type="hidden" name="volver" value="<?= e($volver) ?>"><?php endif; ?>
         <label for="nombre">Nombre</label>
         <input id="nombre" name="nombre" autocomplete="name" required maxlength="80" value="<?= e($nombre) ?>">
         <label for="email">Correo</label>
@@ -79,7 +87,7 @@ encabezado('Crear cuenta', null, '', 'pagina-acceso');
         <button type="submit" class="boton boton-principal">Crear cuenta</button>
     </form>
     <?php endif; ?>
-    <p class="acceso-pie">¿Ya tienes cuenta? <a href="login.php">Inicia sesión</a></p>
+    <p class="acceso-pie">¿Ya tienes cuenta? <a href="<?= e('login.php' . ($activando ? '?volver=' . rawurlencode($volver) : '')) ?>">Inicia sesión</a></p>
 </section>
 <?php
 pie();

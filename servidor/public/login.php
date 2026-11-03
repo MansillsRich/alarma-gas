@@ -11,6 +11,8 @@ if (usuario_actual()) {
 $errores = [];
 $email = '';
 $volver = destino_seguro($_GET['volver'] ?? $_POST['volver'] ?? 'panel.php');
+$activando = str_starts_with($volver, '/vincular.php');      // llegó escaneando el QR de la caja
+$enlace_registro = 'registro.php' . ($volver !== 'panel.php' ? '?volver=' . rawurlencode($volver) : '');
 
 if (es_post()) {
     verificar_csrf();
@@ -45,7 +47,15 @@ encabezado('Iniciar sesión', null, '', 'pagina-acceso');
 ?>
 <section class="acceso">
     <h1>Iniciar sesión</h1>
+    <?php if ($activando): ?>
+    <p class="acceso-intro">Para activar tu detector, inicia sesión con tu cuenta. Si es tu primera vez, crea una: después volverás aquí con el código listo.</p>
+    <?php if (REGISTRO_ABIERTO): ?>
+    <p class="acceso-registro"><a class="boton boton-ancho" href="<?= e($enlace_registro) ?>">Crear una cuenta nueva</a></p>
+    <p class="acceso-separador">o inicia sesión</p>
+    <?php endif; ?>
+    <?php else: ?>
     <p class="acceso-intro">Revisa el estado de los detectores de gas de tu familia.</p>
+    <?php endif; ?>
     <?php errores_formulario($errores); ?>
     <form method="post" class="formulario" novalidate>
         <?= campo_csrf() ?>
@@ -57,7 +67,7 @@ encabezado('Iniciar sesión', null, '', 'pagina-acceso');
         <button type="submit" class="boton boton-principal">Iniciar sesión</button>
     </form>
     <?php if (REGISTRO_ABIERTO): ?>
-    <p class="acceso-pie">¿No tienes cuenta? <a href="registro.php">Crea una</a></p>
+    <p class="acceso-pie">¿No tienes cuenta? <a href="<?= e($enlace_registro) ?>">Crea una</a></p>
     <?php endif; ?>
 </section>
 <?php

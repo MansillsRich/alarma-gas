@@ -29,6 +29,45 @@ if (!defined('ZONA_HORARIA')) {
 }
 date_default_timezone_set(ZONA_HORARIA);
 
+// Telegram y llamadas (los configura servidor/telegram.sh)
+if (!defined('TELEGRAM_TOKEN')) {
+    define('TELEGRAM_TOKEN', '');
+}
+if (!defined('TELEGRAM_BOT')) {
+    define('TELEGRAM_BOT', '');          // nombre del bot sin @, por ejemplo AlarmaGasUCTBot
+}
+if (!defined('TELEGRAM_API')) {
+    define('TELEGRAM_API', 'https://api.telegram.org');
+}
+if (!defined('CALLMEBOT_API')) {
+    define('CALLMEBOT_API', 'https://api.callmebot.com/start.php');
+}
+if (!defined('CALLMEBOT_VOZ')) {
+    define('CALLMEBOT_VOZ', 'es-US-Standard-A');
+}
+if (!defined('URL_PUBLICA')) {
+    define('URL_PUBLICA', '');           // por ejemplo https://alarmagas-uct.duckdns.org
+}
+if (!defined('MINUTOS_DESCONEXION')) {
+    define('MINUTOS_DESCONEXION', 5);    // sin datos por este tiempo -> aviso de desconexión
+}
+
+// Dirección pública del sitio para enlaces que salen de la plataforma (Telegram, etiquetas QR):
+// la de config.php o, si no hay, la de la visita actual. Las visitas por 127.0.0.1 (el webhook
+// de EMQX, un túnel SSH) no sirven para un enlace público, salvo que se pida $permitir_local.
+function url_base($permitir_local = false)
+{
+    if (URL_PUBLICA !== '') {
+        return rtrim(URL_PUBLICA, '/');
+    }
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    if ($host === '' || (!$permitir_local && preg_match('/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/', $host) === 1)) {
+        return '';
+    }
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    return ($https ? 'https://' : 'http://') . $host;
+}
+
 function conectar_bd()
 {
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);

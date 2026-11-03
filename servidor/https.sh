@@ -18,6 +18,7 @@ set -euo pipefail
 DOMINIO="${1:-}"
 CORREO="${2:-}"
 SITIO=/etc/apache2/sites-available/alarma-gas.conf
+CONFIG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config.php"
 
 paso() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 falla() { printf '\n\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -62,6 +63,18 @@ else
 fi
 certbot --apache -d "$DOMINIO" --non-interactive --agree-tos "${CUENTA[@]}" --redirect
 
+# Los enlaces de los avisos de Telegram y de las etiquetas QR usan el dominio
+if [ -f "$CONFIG" ]; then
+    if grep -q "^define('URL_PUBLICA'" "$CONFIG"; then
+        sed -i "s|^define('URL_PUBLICA'.*|define('URL_PUBLICA', 'https://$DOMINIO');|" "$CONFIG"
+    else
+        printf "define('URL_PUBLICA', 'https://%s');\n" "$DOMINIO" >> "$CONFIG"
+    fi
+    if systemctl is-active --quiet alarma-gas-bot 2>/dev/null; then
+        systemctl restart alarma-gas-bot
+    fi
+fi
+
 # ---------------------------------------------------------------------
 paso "Verificación"
 codigo="$(curl -s -o /dev/null -w '%{http_code}' "https://$DOMINIO/login.php" || true)"
@@ -92,6 +105,8 @@ cat <<EOF
 =====================================================================
  Plataforma:  https://$DOMINIO/
  Las visitas a http:// se redirigen solas a https://.
+ Si ya imprimiste etiquetas QR con la IP, siguen funcionando; las
+ nuevas usarán el dominio.
  El certificado se renueva solo antes de vencer (cada 90 días).
 =====================================================================
 EOF

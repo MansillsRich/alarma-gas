@@ -18,12 +18,6 @@ try {
 }
 
 $hogares = $datos['hogares'];
-$titular_de_alguno = false;
-foreach ($hogares as $hogar) {
-    if ($hogar['rol'] === 'titular') {
-        $titular_de_alguno = true;
-    }
-}
 
 function texto_lectura($equipo)
 {
@@ -48,9 +42,7 @@ encabezado('Mis hogares', $usuario, 'panel');
         <p class="subtitulo">Hola, <?= e($usuario['nombre']) ?>.</p>
     </div>
     <div class="acciones">
-        <?php if ($titular_de_alguno): ?>
         <a class="boton boton-principal" href="vincular.php">Agregar equipo</a>
-        <?php endif; ?>
         <a class="boton" href="hogar.php">Nuevo hogar</a>
     </div>
 </header>
@@ -58,8 +50,11 @@ encabezado('Mis hogares', $usuario, 'panel');
 <?php if (!$hogares): ?>
 <section class="vacio-grande">
     <h2>Todavía no tienes hogares</h2>
-    <p>Crea el hogar donde está el detector (por ejemplo, "Casa de mamá") y después vincula el equipo con el código de su caja.</p>
-    <a class="boton boton-principal" href="hogar.php">Crear mi primer hogar</a>
+    <p>Escanea el código QR que viene en la caja del detector con la cámara del celular, o escribe su código: crearemos tu hogar en el mismo paso.</p>
+    <div class="acciones">
+        <a class="boton boton-principal" href="vincular.php">Agregar mi detector</a>
+        <a class="boton" href="hogar.php">Solo crear un hogar</a>
+    </div>
 </section>
 <?php endif; ?>
 

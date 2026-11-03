@@ -97,10 +97,43 @@ ALTER TABLE lecturas ADD COLUMN IF NOT EXISTS rssi SMALLINT NULL AFTER uptime_s;
 CREATE TABLE IF NOT EXISTS eventos (
     id               INT UNSIGNED     NOT NULL AUTO_INCREMENT,
     dispositivo      VARCHAR(50)      NOT NULL,
-    tipo             VARCHAR(30)      NOT NULL,           -- alarma, gas_normal, reinicio
+    tipo             VARCHAR(30)      NOT NULL,           -- alarma, gas_normal, reinicio, desconexion, conexion
     detalle          VARCHAR(255)     NOT NULL,
     gas              SMALLINT UNSIGNED NULL,
     registrado_en    TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     INDEX idx_eventos_dispositivo (dispositivo, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- Avisos por Telegram (fase 2) ----------
+-- Cada cuenta conecta su propio Telegram desde Perfil.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS telegram_chat_id      BIGINT           NULL;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS telegram_usuario      VARCHAR(40)      NULL;   -- @usuario para las llamadas
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS telegram_token        CHAR(16)         NULL;   -- enlace de conexión de un solo uso
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS telegram_token_creado TIMESTAMP        NULL;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS aviso_informativo     TINYINT(1)       NOT NULL DEFAULT 1;  -- gas normal, reinicios, reconexión
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS aviso_llamada         TINYINT(1)       NOT NULL DEFAULT 0;  -- llamada de voz en una alerta de gas
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS aviso_resumen         TINYINT(1)       NOT NULL DEFAULT 1;  -- resumen diario
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS resumen_hora          TINYINT UNSIGNED NOT NULL DEFAULT 21;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS resumen_enviado       DATE             NULL;
+CREATE INDEX IF NOT EXISTS idx_usuarios_telegram_token ON usuarios (telegram_token);
+
+-- 1 mientras el equipo lleva varios minutos sin enviar datos (para avisar una sola vez)
+ALTER TABLE dispositivos ADD COLUMN IF NOT EXISTS desconectado TINYINT(1) NOT NULL DEFAULT 0;
+
+-- Cola de mensajes: ingest.php y el bot agregan filas; bot.php las envía
+CREATE TABLE IF NOT EXISTS notificaciones (
+    id               INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    usuario_id       INT UNSIGNED     NOT NULL,
+    canal            ENUM('telegram','llamada') NOT NULL,
+    texto            VARCHAR(1500)    NOT NULL,
+    estado           ENUM('pendiente','enviada','fallida') NOT NULL DEFAULT 'pendiente',
+    intentos         TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    error            VARCHAR(255)     NULL,
+    creado_en        TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    enviar_desde     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    enviado_en       TIMESTAMP        NULL,
+    PRIMARY KEY (id),
+    INDEX idx_notificaciones_cola (estado, enviar_desde),
+    CONSTRAINT fk_notificaciones_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

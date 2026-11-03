@@ -166,8 +166,35 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
 <section class="eventos" aria-labelledby="eventos-titulo">
     <h2 id="eventos-titulo">Eventos recientes</h2>
     <ol id="eventos" class="lista-eventos"></ol>
-    <p id="eventos-vacio" class="eventos-vacio">Todavía no hay eventos. Aquí aparecerán las detecciones de gas y los reinicios del equipo.</p>
+    <p id="eventos-vacio" class="eventos-vacio">Todavía no hay eventos. Aquí aparecerán las detecciones de gas, los cortes de conexión y los reinicios del equipo.</p>
 </section>
+
+<?php if ($equipo['rol'] === 'titular'): ?>
+<section class="ajustes" aria-labelledby="ajustes-titulo">
+    <h2 id="ajustes-titulo">Ajustes del equipo</h2>
+    <div class="ajustes-grilla">
+        <form method="post" action="hogar.php?id=<?= (int) $equipo['hogar_id'] ?>" class="formulario formulario-linea">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="accion" value="renombrar">
+            <input type="hidden" name="volver" value="equipo">
+            <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
+            <label for="nombre_equipo">Nombre del equipo</label>
+            <input id="nombre_equipo" name="nombre_equipo" maxlength="60" value="<?= e($equipo['nombre']) ?>">
+            <button type="submit" class="boton">Guardar nombre</button>
+        </form>
+        <div>
+            <p class="ajustes-etiqueta">Desvincular</p>
+            <p class="ayuda">El hogar deja de ver sus datos y el equipo queda libre para que otra cuenta lo agregue con el código o el QR de su caja.</p>
+            <form method="post" action="hogar.php?id=<?= (int) $equipo['hogar_id'] ?>" onsubmit="return confirm('¿Desvincular este equipo? Este hogar dejará de ver sus datos.');">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="desvincular">
+                <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
+                <button type="submit" class="boton boton-peligro">Desvincular equipo</button>
+            </form>
+        </div>
+    </div>
+</section>
+<?php endif; ?>
 
 </div>
 <?php
