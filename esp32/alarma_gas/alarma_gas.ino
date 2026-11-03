@@ -2,7 +2,7 @@
 //  Alarma de gas con corte automático y monitoreo remoto
 //  TINF1121V Programación Robótica - UCT 2026
 //
-//  Sensores: MQ-2 (gas/humo), DHT22 (temperatura y humedad)
+//  Sensores: MQ-2 (gas/humo), DHT11 (temperatura y humedad)
 //  Actuador: servomotor que cierra la llave de paso
 //  Envío:    JSON por MQTT a EMQX cada 2 s (y al instante cuando cambia el estado)
 //
@@ -29,6 +29,11 @@
 #error "Falta config.h: copia config.ejemplo.h como config.h (misma carpeta) y completa tus claves."
 #endif
 
+// Modelo del sensor de temperatura: DHT11 (azul) o DHT22 (blanco). Se elige en config.h.
+#ifndef TIPO_DHT
+#define TIPO_DHT DHT11
+#endif
+
 // ---------- Estado compartido entre la tarea de seguridad y loop() ----------
 volatile int  gasActual      = 0;      // lectura analógica promedio del MQ-2 (0-4095)
 volatile bool alarmaGas      = false;  // true mientras el gas está sobre el umbral
@@ -37,7 +42,7 @@ volatile bool calentando     = true;   // el MQ-2 se está estabilizando
 volatile bool cambioDeEstado = true;   // pide un envío inmediato al servidor
 
 // ---------- Objetos ----------
-DHT dht(PIN_DHT, DHT22);
+DHT dht(PIN_DHT, TIPO_DHT);
 Servo servoValvula;
 Preferences memoria;                   // guarda el estado de la llave si se corta la luz
 WiFiClient clienteWifi;
@@ -185,7 +190,7 @@ void leerDht() {
   float t = dht.readTemperature();
   float h = dht.readHumidity();
   if (isnan(t) || isnan(h)) {
-    Serial.println("DHT22 sin lectura válida (revisa el cable de datos en GPIO4).");
+    Serial.println("Sensor DHT sin lectura válida (revisa el cable 'out', la alimentación y TIPO_DHT en config.h).");
   }
   temperatura = t;   // si falla se envía null y el dashboard lo muestra como sin dato
   humedad = h;
@@ -275,7 +280,7 @@ void loop() {
 
   unsigned long ahora = millis();
 
-  if (ahora - ultimaLecturaDht >= 2000) {   // el DHT22 no admite lecturas más rápidas
+  if (ahora - ultimaLecturaDht >= 2000) {   // el DHT no admite lecturas más rápidas
     ultimaLecturaDht = ahora;
     leerDht();
   }
