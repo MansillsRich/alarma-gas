@@ -58,7 +58,7 @@ paso "2/7 Paquetes del sistema (Apache, PHP, MariaDB) y actualizaciones de segur
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get upgrade -y -q
-apt-get install -y -q apache2 php libapache2-mod-php php-mysql php-cli mariadb-server curl git openssl
+apt-get install -y -q apache2 php libapache2-mod-php php-mysql php-mbstring php-cli mariadb-server curl git openssl
 
 # ---------------------------------------------------------------------
 paso "3/7 Broker EMQX"
