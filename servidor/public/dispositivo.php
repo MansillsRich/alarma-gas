@@ -35,11 +35,87 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
         <h1><?= e($equipo['nombre']) ?></h1>
         <p class="subtitulo">Detector de gas, temperatura y humedad</p>
     </div>
-    <p class="conexion" id="conexion" data-estado="cargando">
-        <span class="conexion-punto" aria-hidden="true"></span>
-        <span id="conexion-texto">Conectando…</span>
-    </p>
+    <div class="encabezado-acciones">
+        <p class="conexion" id="conexion" data-estado="cargando">
+            <span class="conexion-punto" aria-hidden="true"></span>
+            <span id="conexion-texto">Conectando…</span>
+        </p>
+        <button type="button" class="boton boton-chico boton-ayuda" id="abrir-ayuda" aria-haspopup="dialog" aria-controls="ayuda">
+            <svg class="icono" aria-hidden="true"><use href="#i-ayuda"></use></svg>
+            Ayuda
+        </button>
+    </div>
 </header>
+
+<dialog class="ventana-ayuda" id="ayuda" aria-labelledby="ayuda-titulo">
+<div class="ventana-contenido">
+    <div class="ventana-cabecera">
+        <div class="michi-cabecera">
+            <svg class="michi" id="michi" viewBox="0 0 64 64" aria-hidden="true">
+                <path class="michi-pelo" d="M9 30 13 5l16 11zM55 30 51 5 35 16z"/>
+                <path class="michi-oreja" d="M13.5 24 15.5 10l9 6.5zM50.5 24 48.5 10l-9 6.5z"/>
+                <ellipse class="michi-pelo" cx="32" cy="36" rx="24" ry="21"/>
+                <path class="michi-raya" d="M23 18q2.5 4 0 8M41 18q-2.5 4 0 8M8.5 35h6M9 40.5h5M55.5 35h-6M55 40.5h-5"/>
+                <path class="michi-blanco" d="M30 16q-3 16-10 30 12 13 24 0-7-14-10-30z"/>
+                <ellipse class="michi-blanco" cx="32" cy="47" rx="11" ry="8"/>
+                <circle class="michi-iris" cx="22" cy="34" r="6.5"/>
+                <circle class="michi-iris" cx="42" cy="34" r="6.5"/>
+                <circle class="michi-pupila" cx="22" cy="34" r="5"/>
+                <circle class="michi-pupila" cx="42" cy="34" r="5"/>
+                <circle class="michi-brillo" cx="20" cy="32" r="1.6"/>
+                <circle class="michi-brillo" cx="40" cy="32" r="1.6"/>
+                <rect class="michi-parpado" x="15" y="27" width="14" height="14" rx="7"/>
+                <rect class="michi-parpado" x="35" y="27" width="14" height="14" rx="7"/>
+                <path class="michi-nariz" d="M29.5 42h5L32 44.5z"/>
+                <path class="michi-boca" d="M32 44.5q-1.5 3-5 1.5M32 44.5q1.5 3 5 1.5"/>
+                <path class="michi-bigote" d="M23 46 5 43M23 48.5 5 50M41 46l18-3M41 48.5l18 1.5"/>
+            </svg>
+            <div>
+                <h2 id="ayuda-titulo">Michi</h2>
+                <p class="michi-subtitulo">Asistente de ayuda</p>
+            </div>
+        </div>
+        <button type="button" class="boton-cerrar" id="cerrar-ayuda" aria-label="Cerrar ayuda">
+            <svg class="icono" aria-hidden="true"><use href="#i-cerrar"></use></svg>
+        </button>
+    </div>
+
+    <div id="ayuda-chat">
+        <div class="chat" id="chat-mensajes" role="log" aria-live="polite"></div>
+        <p class="chat-titulo-opciones">Elige una pregunta:</p>
+        <div class="chat-opciones" id="chat-opciones"></div>
+        <button type="button" class="boton boton-chico chat-ver-mas" id="ver-mas">Ver más</button>
+    </div>
+
+    <div id="ayuda-guia" hidden>
+        <button type="button" class="enlace-boton chat-volver" id="volver-chat">&larr; Volver al chat</button>
+        <h3>Estados del detector</h3>
+        <dl class="ayuda-estados">
+            <div><dt>Normal</dt><dd>El aire está bien y el equipo envía datos.</dd></div>
+            <div><dt>Calentando sensor</dt><dd>El equipo se acaba de encender. El sensor de gas tarda unos 2 minutos en estabilizarse y en ese tiempo no da alertas.</dd></div>
+            <div><dt>Gas detectado</dt><dd>El nivel de gas pasó el umbral de alerta. Aparecen botones para llamar a Bomberos, a la persona de la casa y al SAMU.</dd></div>
+            <div><dt>Temperatura alta</dt><dd>La temperatura llegó a <?= (int) TEMP_ALERTA ?> °C o más.</dd></div>
+            <div><dt>Sin conexión</dt><dd>El equipo dejó de enviar datos. Revisa que esté enchufado y que el WiFi de la casa funcione.</dd></div>
+        </dl>
+
+        <h3>Si se detecta gas</h3>
+        <ol class="ayuda-pasos">
+            <li>Abrir puertas y ventanas.</li>
+            <li>No encender luces, fósforos ni aparatos eléctricos.</li>
+            <li>Cerrar la llave del gas, solo si es seguro hacerlo.</li>
+            <li>Si nadie responde en la casa, llamar a Bomberos (132).</li>
+        </ol>
+
+        <h3>Partes del panel</h3>
+        <ul class="ayuda-lista">
+            <li><strong>Medidor:</strong> nivel de gas de 0 a 4.095. La marca indica el umbral de alerta.</li>
+            <li><strong>Historial:</strong> temperatura y gas en los últimos 15 minutos, 1 hora, 6 horas o 24 horas.</li>
+            <li><strong>Eventos recientes:</strong> alertas, cortes de conexión y reinicios del equipo.</li>
+        </ul>
+        <p class="ayuda">El panel se actualiza solo cada 2 segundos. Para recibir avisos en el celular, conecta Telegram desde <a href="perfil.php">Perfil</a>.</p>
+    </div>
+</div>
+</dialog>
 
 <section class="estado" id="estado" data-estado="cargando" role="status" aria-live="polite">
     <svg class="estado-icono" aria-hidden="true"><use id="estado-uso" href="#i-reloj"></use></svg>
@@ -198,4 +274,4 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
 
 </div>
 <?php
-pie(['vendor/chart.umd.min.js', 'js/dashboard.js']);
+pie(['vendor/chart.umd.min.js', 'js/dashboard.js', 'js/preguntas.js', 'js/ayuda.js']);
