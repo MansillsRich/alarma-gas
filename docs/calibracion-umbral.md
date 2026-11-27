@@ -33,6 +33,16 @@ Se midió el sensor en aire limpio y con gas butano de encendedor (sin llama). C
 
 La lógica del firmware y del servidor no cambia: la ESP32 envía su umbral en cada lectura y el panel muestra ese valor.
 
+## Historial
+
+| Commit | Umbral / histéresis | Motivo |
+|---|---|---|
+| (anterior) | 1.800 / 150 | Valor de ejemplo inicial, sin medir |
+| `ff5cb1d` | 1.500 / 150 | Provisorio, basado en rangos típicos del MQ-2 (sin placa) |
+| `319bf65` | **700 / 150** | Calibrado con mediciones reales |
+
+Estado: subido a la rama `test_jorge` en GitHub. Falta el merge a `main` para que llegue a producción.
+
 ## Rangos resultantes
 
 | Lectura | Estado |
