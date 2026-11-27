@@ -22,7 +22,7 @@
     var ultimoEstadoMostrado = '';
     var graficoTemperatura = null;
     var graficoGas = null;
-    var umbralActual = 1500;
+    var umbralActual = 700;
     var tituloOriginal = document.title;
 
     function $(id) { return document.getElementById(id); }
