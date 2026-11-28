@@ -28,8 +28,8 @@
 #define TIPO_DHT       DHT11   // DHT11 (azul) o DHT22 (blanco)
 
 // ---------------- Calibración ----------------
-#define GAS_UMBRAL           1800  // AJUSTAR: entre la lectura en aire limpio y la lectura con gas (0-4095)
-#define GAS_HISTERESIS       150   // la alerta se apaga cuando el gas baja de (UMBRAL - HISTERESIS)
+#define GAS_UMBRAL           700   // medido 27-11-2026: aire limpio 100-400, butano a 20 cm 900-2000 (0-4095)
+#define GAS_HISTERESIS       150   // la alerta se apaga cuando el gas baja de (UMBRAL - HISTERESIS) = 550
 #define MQ2_CALENTAMIENTO_S  120   // el MQ-2 recién encendido lee alto 1 a 2 minutos; sin alerta en ese tiempo
 
 #define INTERVALO_ENVIO_MS   2000  // cada cuánto se envían datos al servidor (la ficha pide 2 s)
