@@ -50,8 +50,8 @@ Opciones opcionales para simular los datos de la fuga:
   --nombre="Richard"       Nombre del usuario para el saludo con --prueba
   --hogar="Casa de mamá"   Nombre del hogar simulado
   --detector="Cocina"      Nombre del detector o habitación
-  --gas=2450               Lectura del sensor MQ-2 (0-4095)
-  --umbral=1800            Umbral de alerta configurado
+  --gas=1150               Lectura del sensor MQ-2 (0-4095)
+  --umbral=700             Umbral de alerta configurado
   --temp=23.4              Temperatura ambiente en °C
   --contacto="Mamá"        Nombre de contacto del hogar
   --contacto-tel="+56..."  Teléfono de contacto del hogar
@@ -73,8 +73,8 @@ $equipo = [
     'persona_telefono' => '+56 9 8765 4321',
 ];
 $datos = [
-    'gas'         => 2450,
-    'umbral'      => 1800,
+    'gas'         => 1150,
+    'umbral'      => 700,
     'temperatura' => 23.4,
 ];
 
