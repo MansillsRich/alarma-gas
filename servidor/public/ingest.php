@@ -118,15 +118,16 @@ try {
 
     foreach ($eventos as $evento) {
         $tipo = $evento[0];
-        $datos_aviso = ['gas' => $gas, 'umbral' => $umbral];
+        $datos_aviso = ['gas' => $gas, 'umbral' => $umbral, 'temperatura' => $temperatura];
 
         if ($tipo === 'alarma') {
-            // Si el gas sube y baja varias veces seguidas, se llama solo la primera vez
+            // Antirrebote si el gas sube y baja seguido: 1 min con Twilio, 10 min con CallMeBot
+            $minutos_espera_llamada = twilio_configurado() ? 1 : 10;
             $reciente = consultar_fila(
                 $bd,
-                'SELECT COUNT(*) AS n FROM eventos WHERE dispositivo = ? AND tipo = \'alarma\' AND registrado_en >= NOW() - INTERVAL 10 MINUTE',
-                's',
-                [$serial]
+                'SELECT COUNT(*) AS n FROM eventos WHERE dispositivo = ? AND tipo = \'alarma\' AND registrado_en >= NOW() - INTERVAL ? MINUTE',
+                'si',
+                [$serial, $minutos_espera_llamada]
             );
             $datos_aviso['sin_llamada'] = (int) $reciente['n'] > 0;
         } elseif ($tipo === 'gas_normal') {

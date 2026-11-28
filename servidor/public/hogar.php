@@ -5,6 +5,7 @@
 //  Solo el titular puede editar; un familiar solo ve y puede salir.
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
+require_once __DIR__ . '/../avisos.php';
 
 $usuario = exigir_sesion();
 $hogar_id = (int) ($_GET['id'] ?? 0);
@@ -183,7 +184,7 @@ try {
     );
     $miembros = consultar_todas(
         $bd,
-        'SELECT u.id, u.nombre, u.email, m.rol, u.telegram_chat_id IS NOT NULL AS con_telegram
+        'SELECT u.id, u.nombre, u.email, u.telefono, u.aviso_llamada, m.rol, u.telegram_chat_id IS NOT NULL AS con_telegram
          FROM miembros_hogar m JOIN usuarios u ON u.id = m.usuario_id
          WHERE m.hogar_id = ? ORDER BY m.rol DESC, u.nombre',
         'i',
@@ -273,12 +274,21 @@ encabezado($hogar['nombre'], $usuario, 'panel');
         <section class="tarjeta">
             <h2>Familia</h2>
             <ul class="lista-filas">
-            <?php foreach ($miembros as $miembro): ?>
+            <?php foreach ($miembros as $miembro):
+                $canales_miembro = [];
+                if ((int) $miembro['con_telegram'] === 1) {
+                    $canales_miembro[] = 'Telegram conectado';
+                }
+                $tel_miembro = normalizar_telefono_e164($miembro['telefono']);
+                if (twilio_configurado() && (int) $miembro['aviso_llamada'] === 1 && $tel_miembro !== '') {
+                    $canales_miembro[] = 'Llamada activa (' . ($es_titular || (int) $miembro['id'] === $usuario['id'] ? $tel_miembro : 'teléfono configurado') . ')';
+                }
+            ?>
                 <li>
                     <div class="fila-principal">
                         <span class="fila-titulo"><?= e($miembro['nombre']) ?><?= (int) $miembro['id'] === $usuario['id'] ? ' (tú)' : '' ?></span>
                         <span class="tenue"><?= $miembro['rol'] === 'titular' ? 'Titular' : 'Familiar' ?><?= $es_titular ? ' · ' . e($miembro['email']) : '' ?></span>
-                        <span class="tenue"><?= (int) $miembro['con_telegram'] === 1 ? 'Recibe avisos por Telegram' : 'Sin Telegram conectado' ?></span>
+                        <span class="tenue"><?= $canales_miembro ? e(implode(' · ', $canales_miembro)) : 'Sin avisos configurados' ?></span>
                     </div>
                     <?php if ($es_titular && $miembro['rol'] === 'familiar'): ?>
                     <form method="post" onsubmit="return confirm('¿Quitar a esta persona del hogar?');">

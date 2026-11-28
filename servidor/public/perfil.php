@@ -10,6 +10,7 @@ $errores_datos = [];
 $errores_clave = [];
 $errores_telegram = [];
 $bot_listo = telegram_configurado() && TELEGRAM_BOT !== '';
+$usa_twilio = twilio_configurado();
 
 // "@usuario" o "+56912345678": lo que CallMeBot necesita para llamar por Telegram
 function usuario_telegram_valido($texto)
@@ -27,14 +28,28 @@ try {
         if ($accion === 'datos') {
             $nombre = texto_formulario('nombre', 80);
             $telefono = texto_formulario('telefono', 30);
+            $solo_digitos = preg_replace('/[\s().-]+/u', '', $telefono);
+            if (preg_match('/^9[0-9]{8}$/', $solo_digitos) === 1) {
+                $telefono = '+56' . $solo_digitos;
+            } elseif (preg_match('/^569[0-9]{8}$/', $solo_digitos) === 1) {
+                $telefono = '+' . $solo_digitos;
+            }
             if (mb_strlen($nombre) < 2) {
                 $errores_datos[] = 'Escribe tu nombre.';
             }
-            if (!telefono_valido($telefono)) {
+            if ($usa_twilio && $telefono !== '' && normalizar_telefono_e164($telefono) === '') {
+                $errores_datos[] = 'Escribe tu teléfono en formato internacional con código de país (por ejemplo +56 9 1234 5678).';
+            } elseif (!telefono_valido($telefono)) {
                 $errores_datos[] = 'El teléfono solo puede tener números, espacios y el signo +.';
             }
             if (!$errores_datos) {
-                consultar($bd, 'UPDATE usuarios SET nombre = ?, telefono = NULLIF(?, \'\') WHERE id = ?', 'ssi', [$nombre, $telefono, $usuario['id']]);
+                $apagar_llamada = ($usa_twilio && $telefono === '') ? 1 : 0;
+                consultar(
+                    $bd,
+                    'UPDATE usuarios SET nombre = ?, telefono = NULLIF(?, \'\'), aviso_llamada = IF(? = 1, 0, aviso_llamada) WHERE id = ?',
+                    'ssii',
+                    [$nombre, $telefono, $apagar_llamada, $usuario['id']]
+                );
                 $_SESSION['usuario']['nombre'] = $nombre;
                 avisar('exito', 'Guardamos tus datos.');
                 redirigir('perfil.php');
@@ -58,7 +73,17 @@ try {
                 avisar('exito', 'Cambiaste tu contraseña.');
                 redirigir('perfil.php');
             }
-        } elseif (str_starts_with($accion, 'telegram_') && !$bot_listo) {
+        } elseif ($accion === 'llamada_preferencias' && $usa_twilio) {
+            $llamada = isset($_POST['aviso_llamada']) ? 1 : 0;
+            $tel_guardado = consultar_fila($bd, 'SELECT telefono FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['telefono'] ?? '';
+            if ($llamada === 1 && normalizar_telefono_e164($tel_guardado) === '') {
+                $errores_telegram[] = 'Para recibir llamadas telefónicas, primero guarda tu teléfono en formato +569... arriba en Tus datos.';
+            } else {
+                consultar($bd, 'UPDATE usuarios SET aviso_llamada = ? WHERE id = ?', 'ii', [$llamada, $usuario['id']]);
+                avisar('exito', 'Guardamos tu preferencia de llamadas.');
+                redirigir('perfil.php#telegram');
+            }
+        } elseif (str_starts_with($accion, 'telegram_') && !$bot_listo && !($usa_twilio && $accion === 'telegram_llamada_prueba')) {
             avisar('error', 'El bot de Telegram todavía no está configurado en el servidor.');
             redirigir('perfil.php#telegram');
         } elseif ($accion === 'telegram_conectar') {
@@ -71,63 +96,105 @@ try {
             );
             redirigir('perfil.php#telegram');
         } elseif ($accion === 'telegram_preferencias') {
-            $alias = trim(texto_formulario('telegram_usuario', 40));
-            if ($alias !== '' && $alias[0] !== '@' && $alias[0] !== '+') {
-                $alias = '@' . $alias;
-            }
-            $alias = str_replace(' ', '', $alias);
             $llamada = isset($_POST['aviso_llamada']) ? 1 : 0;
             $hora = leer_entero($_POST['resumen_hora'] ?? null, 0, 23);
-            if ($alias !== '' && !usuario_telegram_valido($alias)) {
-                $errores_telegram[] = 'Escribe tu usuario de Telegram como @usuario (5 a 32 letras, números o _) o tu número como +56912345678.';
-            }
-            if ($llamada === 1 && $alias === '') {
-                $errores_telegram[] = 'Para recibir llamadas escribe tu usuario de Telegram.';
-            }
             if ($hora === null) {
                 $errores_telegram[] = 'Elige la hora del resumen.';
             }
-            if (!$errores_telegram) {
-                consultar(
-                    $bd,
-                    'UPDATE usuarios SET telegram_usuario = NULLIF(?, \'\'), aviso_informativo = ?, aviso_resumen = ?,
-                            resumen_hora = ?, aviso_llamada = ?
-                     WHERE id = ?',
-                    'siiiii',
-                    [$alias, isset($_POST['aviso_informativo']) ? 1 : 0, isset($_POST['aviso_resumen']) ? 1 : 0, $hora, $llamada, $usuario['id']]
-                );
-                avisar('exito', 'Guardamos tus preferencias de avisos.');
-                redirigir('perfil.php#telegram');
+            if ($usa_twilio) {
+                $tel_guardado = consultar_fila($bd, 'SELECT telefono FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['telefono'] ?? '';
+                if ($llamada === 1 && normalizar_telefono_e164($tel_guardado) === '') {
+                    $errores_telegram[] = 'Para recibir llamadas telefónicas, primero guarda tu teléfono en formato +569... arriba en Tus datos.';
+                }
+                if (!$errores_telegram) {
+                    consultar(
+                        $bd,
+                        'UPDATE usuarios SET aviso_informativo = ?, aviso_resumen = ?, resumen_hora = ?, aviso_llamada = ? WHERE id = ?',
+                        'iiiii',
+                        [isset($_POST['aviso_informativo']) ? 1 : 0, isset($_POST['aviso_resumen']) ? 1 : 0, $hora, $llamada, $usuario['id']]
+                    );
+                    avisar('exito', 'Guardamos tus preferencias de avisos.');
+                    redirigir('perfil.php#telegram');
+                }
+            } else {
+                $alias = trim(texto_formulario('telegram_usuario', 40));
+                if ($alias !== '' && $alias[0] !== '@' && $alias[0] !== '+') {
+                    $alias = '@' . $alias;
+                }
+                $alias = str_replace(' ', '', $alias);
+                if ($alias !== '' && !usuario_telegram_valido($alias)) {
+                    $errores_telegram[] = 'Escribe tu usuario de Telegram como @usuario (5 a 32 letras, números o _) o tu número como +56912345678.';
+                }
+                if ($llamada === 1 && $alias === '') {
+                    $errores_telegram[] = 'Para recibir llamadas escribe tu usuario de Telegram.';
+                }
+                if (!$errores_telegram) {
+                    consultar(
+                        $bd,
+                        'UPDATE usuarios SET telegram_usuario = NULLIF(?, \'\'), aviso_informativo = ?, aviso_resumen = ?,
+                                resumen_hora = ?, aviso_llamada = ?
+                         WHERE id = ?',
+                        'siiiii',
+                        [$alias, isset($_POST['aviso_informativo']) ? 1 : 0, isset($_POST['aviso_resumen']) ? 1 : 0, $hora, $llamada, $usuario['id']]
+                    );
+                    avisar('exito', 'Guardamos tus preferencias de avisos.');
+                    redirigir('perfil.php#telegram');
+                }
             }
         } elseif ($accion === 'telegram_prueba') {
             encolar($bd, $usuario['id'], 'telegram', "🔔 <b>Mensaje de prueba</b>\nSi lees esto, los avisos del detector de gas te llegarán aquí.");
             avisar('exito', 'Enviamos un mensaje de prueba a tu Telegram. Debería llegar en unos segundos.');
             redirigir('perfil.php#telegram');
         } elseif ($accion === 'telegram_llamada_prueba') {
-            // Máximo una llamada de prueba cada 5 minutos (CallMeBot es un servicio compartido)
+            $minutos_espera = $usa_twilio ? 1 : 5;
             $reciente = consultar_fila(
                 $bd,
-                'SELECT COUNT(*) AS n FROM notificaciones WHERE usuario_id = ? AND canal = \'llamada\' AND creado_en >= NOW() - INTERVAL 5 MINUTE',
-                'i',
-                [$usuario['id']]
+                'SELECT COUNT(*) AS n FROM notificaciones WHERE usuario_id = ? AND canal = \'llamada\' AND creado_en >= NOW() - INTERVAL ? MINUTE',
+                'ii',
+                [$usuario['id'], $minutos_espera]
             );
-            $alias = consultar_fila($bd, 'SELECT telegram_usuario FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['telegram_usuario'];
-            if (!$alias) {
-                avisar('error', 'Primero guarda tu usuario de Telegram.');
-            } elseif ((int) $reciente['n'] > 0) {
-                avisar('error', 'Hace menos de 5 minutos se pidió una llamada a tu Telegram. Espera unos minutos antes de probar de nuevo.');
+            if ($usa_twilio) {
+                $fila_u = consultar_fila($bd, 'SELECT nombre, telefono FROM usuarios WHERE id = ?', 'i', [$usuario['id']]);
+                $tel_e164 = normalizar_telefono_e164($fila_u['telefono'] ?? '');
+                if ($tel_e164 === '') {
+                    avisar('error', 'Primero guarda tu teléfono en formato +569... arriba en Tus datos.');
+                } elseif ((int) $reciente['n'] > 0) {
+                    avisar('error', 'Hace menos de 1 minuto se pidió una llamada de prueba. Espera un momento antes de probar de nuevo.');
+                } else {
+                    $guion_prueba = construir_guion_prueba($fila_u['nombre'] ?? '');
+                    [$ok, , $detalle] = llamar_twilio($tel_e164, $guion_prueba);
+                    registrar_notificacion($bd, (int) $usuario['id'], 'llamada', $guion_prueba, $ok ? 'enviada' : 'fallida', $detalle);
+                    if ($ok) {
+                        avisar('exito', 'Iniciamos la llamada de prueba al ' . $tel_e164 . '. Tu teléfono sonará en unos segundos.');
+                    } elseif (str_contains($detalle, '21219')) {
+                        avisar('error', 'Twilio rechazó la llamada porque la cuenta es Trial y el número ' . $tel_e164 . ' aún no está verificado en Twilio Console (Verified Caller IDs).');
+                    } else {
+                        avisar('error', 'No se pudo iniciar la llamada al ' . $tel_e164 . ': ' . $detalle);
+                    }
+                }
             } else {
-                encolar($bd, $usuario['id'], 'llamada', 'Hola, esta es una llamada de prueba del detector de gas. Si la escuchas, las alertas te llamarán así.');
-                avisar('exito', 'Pedimos la llamada de prueba. Puede tardar hasta un minuto en sonar en Telegram.');
+                $alias = consultar_fila($bd, 'SELECT telegram_usuario FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['telegram_usuario'];
+                if (!$alias) {
+                    avisar('error', 'Primero guarda tu usuario de Telegram.');
+                } elseif ((int) $reciente['n'] > 0) {
+                    avisar('error', 'Hace menos de 5 minutos se pidió una llamada a tu Telegram. Espera unos minutos antes de probar de nuevo.');
+                } else {
+                    encolar($bd, $usuario['id'], 'llamada', 'Hola, esta es una llamada de prueba del detector de gas. Si la escuchas, las alertas te llamarán así.');
+                    avisar('exito', 'Pedimos la llamada de prueba. Puede tardar hasta un minuto en sonar en Telegram.');
+                }
             }
             redirigir('perfil.php#telegram');
         } elseif ($accion === 'telegram_desconectar') {
             $chat = consultar_fila($bd, 'SELECT telegram_chat_id FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['telegram_chat_id'];
-            consultar($bd, 'UPDATE usuarios SET telegram_chat_id = NULL, aviso_llamada = 0 WHERE id = ?', 'i', [$usuario['id']]);
+            if ($usa_twilio) {
+                consultar($bd, 'UPDATE usuarios SET telegram_chat_id = NULL WHERE id = ?', 'i', [$usuario['id']]);
+            } else {
+                consultar($bd, 'UPDATE usuarios SET telegram_chat_id = NULL, aviso_llamada = 0 WHERE id = ?', 'i', [$usuario['id']]);
+            }
             if ($chat !== null) {
                 enviar_telegram((int) $chat, 'Desconectaste este chat desde la plataforma. Ya no recibirás avisos aquí.');
             }
-            avisar('exito', 'Desconectaste Telegram. Ya no recibirás avisos.');
+            avisar('exito', $usa_twilio ? 'Desconectaste Telegram. Tus llamadas telefónicas siguen configuradas según tu preferencia.' : 'Desconectaste Telegram. Ya no recibirás avisos.');
             redirigir('perfil.php#telegram');
         }
     }
@@ -159,14 +226,16 @@ $reenvio = ($_POST['accion'] ?? '') === 'datos';
 $nombre = $reenvio ? texto_formulario('nombre', 80) : $perfil['nombre'];
 $telefono = $reenvio ? texto_formulario('telefono', 30) : (string) $perfil['telefono'];
 $reenvio_tg = ($_POST['accion'] ?? '') === 'telegram_preferencias';
+$reenvio_llamada = $reenvio_tg || ($_POST['accion'] ?? '') === 'llamada_preferencias';
 $tg = [
     'usuario'     => $reenvio_tg ? texto_formulario('telegram_usuario', 40) : (string) $perfil['telegram_usuario'],
     'informativo' => $reenvio_tg ? isset($_POST['aviso_informativo']) : (int) $perfil['aviso_informativo'] === 1,
     'resumen'     => $reenvio_tg ? isset($_POST['aviso_resumen']) : (int) $perfil['aviso_resumen'] === 1,
-    'llamada'     => $reenvio_tg ? isset($_POST['aviso_llamada']) : (int) $perfil['aviso_llamada'] === 1,
+    'llamada'     => $reenvio_llamada ? isset($_POST['aviso_llamada']) : (int) $perfil['aviso_llamada'] === 1,
     'hora'        => $reenvio_tg ? (int) ($_POST['resumen_hora'] ?? 21) : (int) $perfil['resumen_hora'],
 ];
 $conectado = $perfil['telegram_chat_id'] !== null;
+$telefono_e164 = normalizar_telefono_e164($perfil['telefono']);
 $enlace_tg = ($bot_listo && $perfil['telegram_token']) ? 'https://t.me/' . TELEGRAM_BOT . '?start=' . $perfil['telegram_token'] : null;
 
 encabezado('Perfil', $usuario, 'perfil');
@@ -187,6 +256,7 @@ encabezado('Perfil', $usuario, 'perfil');
             <input id="nombre" name="nombre" autocomplete="name" required maxlength="80" value="<?= e($nombre) ?>">
             <label for="telefono">Teléfono <span class="opcional">(opcional)</span></label>
             <input id="telefono" name="telefono" type="tel" autocomplete="tel" maxlength="30" value="<?= e($telefono) ?>" placeholder="+56 9 1234 5678">
+            <?php if ($usa_twilio): ?><p class="ayuda">Usa formato internacional (por ejemplo <code>+56 9 1234 5678</code>) para recibir llamadas ante una alerta de gas.</p><?php endif; ?>
             <button type="submit" class="boton">Guardar datos</button>
         </form>
     </section>
@@ -210,7 +280,7 @@ encabezado('Perfil', $usuario, 'perfil');
 
 <section class="tarjeta tarjeta-telegram" id="telegram" aria-labelledby="telegram-titulo">
     <div class="tarjeta-cabecera">
-        <h2 id="telegram-titulo">Avisos por Telegram</h2>
+        <h2 id="telegram-titulo"><?= $usa_twilio ? 'Avisos por Telegram y llamadas' : 'Avisos por Telegram' ?></h2>
         <?php if ($conectado): ?><span class="insignia insignia-ok">Conectado</span><?php endif; ?>
     </div>
 
@@ -241,7 +311,35 @@ encabezado('Perfil', $usuario, 'perfil');
             <button type="submit" class="boton boton-principal">Conectar Telegram</button>
         </form>
         <?php endif; ?>
-    <?php else: ?>
+    <?php endif; ?>
+
+    <?php if (!$conectado && $usa_twilio): ?>
+        <?php errores_formulario($errores_telegram); ?>
+        <form method="post" class="formulario acciones-telegram">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="accion" value="llamada_preferencias">
+            <fieldset class="grupo">
+                <legend>Llamada de voz en una alerta de gas</legend>
+                <p class="ayuda">Ante una fuga de gas, el sistema realiza una llamada telefónica real al número registrado en tu perfil y lee en español los datos de la emergencia.</p>
+                <?php if ($telefono_e164 !== ''): ?>
+                <p class="ayuda">Teléfono activo en <strong>Tus datos</strong>: <strong><?= e($telefono_e164) ?></strong>.</p>
+                <?php else: ?>
+                <p class="ayuda">Para activar las llamadas, primero escribe y guarda tu celular (por ejemplo <code>+56 9 1234 5678</code>) arriba en <strong>Tus datos</strong>.</p>
+                <?php endif; ?>
+                <label class="casilla"><input type="checkbox" name="aviso_llamada" value="1"<?= $tg['llamada'] ? ' checked' : '' ?>> Llamarme cuando se detecte gas</label>
+            </fieldset>
+            <button type="submit" class="boton boton-principal">Guardar preferencias</button>
+        </form>
+        <?php if ($telefono_e164 !== ''): ?>
+        <div class="acciones acciones-telegram">
+            <form method="post">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="telegram_llamada_prueba">
+                <button type="submit" class="boton">Probar la llamada</button>
+            </form>
+        </div>
+        <?php endif; ?>
+    <?php elseif ($conectado): ?>
         <p>Las alertas de gas y de desconexión de tus hogares te llegan por Telegram<?= $perfil['telegram_usuario'] ? ' (' . e($perfil['telegram_usuario']) . ')' : '' ?>. También puedes escribirle al bot <strong>/estado</strong> o <strong>/resumen</strong>.</p>
 
         <?php errores_formulario($errores_telegram); ?>
@@ -266,11 +364,21 @@ encabezado('Perfil', $usuario, 'perfil');
 
             <fieldset class="grupo">
                 <legend>Llamada de voz en una alerta de gas</legend>
+                <?php if ($usa_twilio): ?>
+                <p class="ayuda">Ante una fuga de gas, el sistema realiza una llamada telefónica real a tu celular y lee en español los datos de la emergencia (hogar, detector, nivel de gas, temperatura e instrucciones de seguridad).</p>
+                <?php if ($telefono_e164 !== ''): ?>
+                <p class="ayuda">Teléfono configurado en <strong>Tus datos</strong>: <strong><?= e($telefono_e164) ?></strong>.</p>
+                <?php else: ?>
+                <p class="ayuda">Para activar las llamadas, primero escribe y guarda tu celular en formato internacional (por ejemplo <code>+56 9 1234 5678</code>) arriba en <strong>Tus datos</strong>.</p>
+                <?php endif; ?>
+                <label class="casilla"><input type="checkbox" name="aviso_llamada" value="1"<?= $tg['llamada'] ? ' checked' : '' ?>> Llamarme por teléfono cuando se detecte gas</label>
+                <?php else: ?>
                 <p class="ayuda">Un bot te llama por Telegram y dice qué está pasando, para que no dependas de ver el mensaje. Usa el servicio gratuito CallMeBot: la llamada suena en la app de Telegram (no es una llamada telefónica normal).</p>
                 <label for="telegram_usuario">Tu usuario de Telegram</label>
                 <input id="telegram_usuario" name="telegram_usuario" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@tu_usuario" value="<?= e($tg['usuario']) ?>">
                 <p class="ayuda">Antes de activar la llamada, autoriza a CallMeBot una sola vez: abre <a href="https://t.me/CallMeBot_txtbot" target="_blank" rel="noopener">@CallMeBot_txtbot</a> en Telegram y toca <strong>Iniciar</strong>.</p>
                 <label class="casilla"><input type="checkbox" name="aviso_llamada" value="1"<?= $tg['llamada'] ? ' checked' : '' ?>> Llamarme cuando se detecte gas</label>
+                <?php endif; ?>
             </fieldset>
 
             <button type="submit" class="boton boton-principal">Guardar preferencias</button>
@@ -282,7 +390,7 @@ encabezado('Perfil', $usuario, 'perfil');
                 <input type="hidden" name="accion" value="telegram_prueba">
                 <button type="submit" class="boton">Enviar mensaje de prueba</button>
             </form>
-            <?php if ($perfil['telegram_usuario']): ?>
+            <?php if ($usa_twilio ? $telefono_e164 !== '' : (bool) $perfil['telegram_usuario']): ?>
             <form method="post">
                 <?= campo_csrf() ?>
                 <input type="hidden" name="accion" value="telegram_llamada_prueba">

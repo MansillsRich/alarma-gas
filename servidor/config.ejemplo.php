@@ -27,4 +27,12 @@ define('ZONA_HORARIA', 'America/Santiago');  // hora de Chile en las fechas que 
 // define('TELEGRAM_BOT', 'NombreDelBot');          // usuario del bot, sin @
 // define('URL_PUBLICA', 'https://tu-nombre.duckdns.org');  // para los enlaces de mensajes y etiquetas QR
 // define('MINUTOS_DESCONEXION', 5);                // sin datos por este tiempo -> aviso de equipo sin conexión
-// define('CALLMEBOT_VOZ', 'es-US-Standard-A');     // voz de las llamadas de CallMeBot
+// define('CALLMEBOT_VOZ', 'es-US-Standard-A');     // voz de respaldo en CallMeBot si no hay Twilio
+
+// Llamadas telefónicas reales con Twilio Programmable Voice (si faltan, se usa CallMeBot como respaldo)
+// define('TWILIO_SID', 'ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');  // Account SID: nunca lo subas a GitHub
+// define('TWILIO_TOKEN', 'tu_auth_token');                     // Auth Token: nunca lo subas a GitHub
+// define('TWILIO_DESDE', '+15551234567');                      // número Twilio con capacidad de voz (E.164)
+// define('TWILIO_VOZ', 'Polly.Mia');                           // voz en español para <Say>
+// define('TWILIO_IDIOMA', 'es-MX');                            // idioma para <Say>
+// define('TWILIO_API', 'https://api.twilio.com/2010-04-01');
