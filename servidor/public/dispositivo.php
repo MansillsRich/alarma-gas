@@ -131,7 +131,7 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
             <li><strong>Historial:</strong> temperatura y gas en los últimos 15 minutos, 1 hora, 6 horas o 24 horas.</li>
             <li><strong>Eventos recientes:</strong> alertas, cortes de conexión y reinicios del equipo.</li>
         </ul>
-        <p class="ayuda">El panel se actualiza solo cada 2 segundos. Para recibir avisos en el celular, conecta Telegram desde <a href="perfil.php">Perfil</a>.</p>
+        <p class="ayuda">El panel se actualiza solo cada 2 segundos. Para recibir avisos por Telegram y llamadas telefónicas de emergencia en el celular, configúralos desde <a href="perfil.php">Perfil</a>.</p>
     </div>
 </div>
 </dialog>

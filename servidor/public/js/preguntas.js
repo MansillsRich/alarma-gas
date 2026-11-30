@@ -14,7 +14,7 @@ window.PREGUNTAS_AYUDA = [
         respuesta: [
             'En la casa hay un detector con un sensor de gas y otro de temperatura y humedad.',
             'Cada 2 segundos envía sus lecturas por WiFi a esta plataforma, y este panel se actualiza solo.',
-            'Si el gas pasa el nivel de alerta, el panel se pone en rojo, muestra botones para llamar a emergencias y, si conectaste Telegram en tu Perfil, te llega un aviso al celular.'
+            'Si el gas pasa el nivel de alerta, el panel se pone en rojo, muestra botones para llamar a emergencias y, si activaste los avisos en tu Perfil, te llega un mensaje por Telegram y una llamada telefónica al número registrado en tu cuenta.'
         ]
     },
     {

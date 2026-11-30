@@ -156,11 +156,12 @@ function enviar_pendientes($bd)
     );
     $filas = consultar_todas(
         $bd,
-        'SELECT n.id, n.canal, n.texto, n.intentos, u.telegram_chat_id, u.telegram_usuario, u.id AS usuario_id
+        'SELECT n.id, n.canal, n.texto, n.intentos, u.telefono, u.telegram_chat_id, u.telegram_usuario, u.id AS usuario_id
          FROM notificaciones n JOIN usuarios u ON u.id = n.usuario_id
          WHERE n.estado = \'pendiente\' AND n.enviar_desde <= NOW()
          ORDER BY n.id LIMIT 20'
     );
+    $usa_twilio = twilio_configurado();
     foreach ($filas as $fila) {
         $id = (int) $fila['id'];
 
@@ -181,6 +182,24 @@ function enviar_pendientes($bd)
                 reintentar($bd, $fila, 'Telegram pidió esperar.', (int) ($respuesta['parameters']['retry_after'] ?? 5));
             } else {
                 reintentar($bd, $fila, $respuesta['description'] ?? 'Sin respuesta de Telegram.');
+            }
+        } elseif ($usa_twilio) {
+            $destino = normalizar_telefono_e164($fila['telefono']);
+            if ($destino === '') {
+                marcar($bd, $id, 'fallida', 'Falta un teléfono válido (+569...) en Perfil.');
+                continue;
+            }
+            [$ok, $codigo, $detalle] = llamar_twilio($destino, $fila['texto']);
+            if ($ok) {
+                marcar($bd, $id, 'enviada', $detalle);
+                registro("llamada {$id} a {$destino} iniciada ({$detalle})");
+            } elseif (in_array($codigo, [400, 401, 403, 404], true)) {
+                // Errores permanentes de configuración o número no verificado en trial: no reintentar
+                marcar($bd, $id, 'fallida', $detalle);
+                registro("llamada {$id} a {$destino} rechazada ($codigo): $detalle");
+            } else {
+                // Errores temporales (429, 5xx o fallo de red 0): reintentar
+                reintentar($bd, $fila, $detalle);
             }
         } else {
             if (!$fila['telegram_usuario']) {
@@ -327,7 +346,14 @@ function enviar_resumenes($bd)
 //  Ciclo principal
 // ---------------------------------------------------------------------
 
-registro('Bot iniciado' . (telegram_configurado() ? ' como @' . TELEGRAM_BOT : ' sin TELEGRAM_TOKEN (solo revisa desconexiones)'));
+$canales_activos = [];
+if (telegram_configurado()) {
+    $canales_activos[] = 'Telegram @' . TELEGRAM_BOT;
+}
+if (twilio_configurado()) {
+    $canales_activos[] = 'llamadas Twilio (' . TWILIO_DESDE . ')';
+}
+registro('Bot iniciado' . ($canales_activos ? ' con ' . implode(' y ', $canales_activos) : ' sin Telegram ni Twilio (solo revisa desconexiones)'));
 if (telegram_configurado()) {
     telegram('deleteWebhook');          // getUpdates no funciona si hay un webhook configurado
 }
@@ -361,6 +387,9 @@ while (true) {
             if ((int) SOPORTE_CHAT_ID !== 0) {
                 enviar_soporte($bd);
             }
+        } elseif (twilio_configurado()) {
+            enviar_pendientes($bd);
+            sleep(2);
         } else {
             sleep(5);
         }

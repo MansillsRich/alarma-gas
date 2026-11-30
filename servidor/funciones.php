@@ -5,11 +5,13 @@
 //  Este archivo está fuera de public/, así que no es accesible por web.
 // =====================================================================
 
-if (!file_exists(__DIR__ . '/config.php')) {
-    http_response_code(500);
-    exit('Falta servidor/config.php. Ejecuta instalar.sh o copia config.ejemplo.php como config.php.');
+if (!defined('OMITIR_CONFIG')) {
+    if (!file_exists(__DIR__ . '/config.php')) {
+        http_response_code(500);
+        exit('Falta servidor/config.php. Ejecuta instalar.sh o copia config.ejemplo.php como config.php.');
+    }
+    require_once __DIR__ . '/config.php';
 }
-require_once __DIR__ . '/config.php';
 
 // Valores por defecto para un config.php creado con una versión anterior
 if (!defined('NOMBRE_SITIO')) {
@@ -44,6 +46,27 @@ if (!defined('CALLMEBOT_API')) {
 }
 if (!defined('CALLMEBOT_VOZ')) {
     define('CALLMEBOT_VOZ', 'es-US-Standard-A');
+}
+if (!defined('TWILIO_SID')) {
+    define('TWILIO_SID', '');
+}
+if (!defined('TWILIO_TOKEN')) {
+    define('TWILIO_TOKEN', '');
+}
+if (!defined('TWILIO_DESDE')) {
+    define('TWILIO_DESDE', '');
+}
+if (!defined('TWILIO_VOZ')) {
+    define('TWILIO_VOZ', 'Polly.Mia');
+}
+if (!defined('TWILIO_IDIOMA')) {
+    define('TWILIO_IDIOMA', 'es-MX');
+}
+if (!defined('TWILIO_API')) {
+    define('TWILIO_API', 'https://api.twilio.com/2010-04-01');
+}
+if (!defined('TWILIO_TWIML_URL')) {
+    define('TWILIO_TWIML_URL', '');      // opcional: URL de un TwiML Bin si no se usa Twiml inline / Twimlets Echo
 }
 if (!defined('URL_PUBLICA')) {
     define('URL_PUBLICA', '');           // por ejemplo https://alarmagas-uct.duckdns.org
@@ -185,6 +208,23 @@ function texto_formulario($clave, $largo_maximo)
 function telefono_valido($telefono)
 {
     return $telefono === '' || preg_match('/^\+?[0-9 ()-]{6,20}$/', $telefono) === 1;
+}
+
+// Limpia espacios, guiones, puntos y paréntesis y valida formato internacional E.164 (+56912345678).
+// Si recibe un celular chileno sin signo + (569XXXXXXXX o 9XXXXXXXX), le antepone + o +56.
+// Devuelve el teléfono normalizado o '' si no cumple el formato.
+function normalizar_telefono_e164($telefono)
+{
+    $limpio = preg_replace('/[\s().-]+/u', '', trim((string) $telefono));
+    if (preg_match('/^569[0-9]{8}$/', $limpio) === 1) {
+        $limpio = '+' . $limpio;
+    } elseif (preg_match('/^9[0-9]{8}$/', $limpio) === 1) {
+        $limpio = '+56' . $limpio;
+    }
+    if (preg_match('/^\+[1-9][0-9]{7,14}$/', $limpio) !== 1) {
+        return '';
+    }
+    return $limpio;
 }
 
 // Enlace tel: con solo dígitos y el signo +
