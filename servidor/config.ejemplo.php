@@ -28,3 +28,4 @@ define('ZONA_HORARIA', 'America/Santiago');  // hora de Chile en las fechas que 
 // define('URL_PUBLICA', 'https://tu-nombre.duckdns.org');  // para los enlaces de mensajes y etiquetas QR
 // define('MINUTOS_DESCONEXION', 5);                // sin datos por este tiempo -> aviso de equipo sin conexión
 // define('CALLMEBOT_VOZ', 'es-US-Standard-A');     // voz de las llamadas de CallMeBot
+// define('SOPORTE_CHAT_ID', -1001234567890);      // chat (grupo o persona) que atiende el soporte en vivo

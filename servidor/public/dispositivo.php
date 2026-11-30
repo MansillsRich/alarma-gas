@@ -40,12 +40,12 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
             <span class="conexion-punto" aria-hidden="true"></span>
             <span id="conexion-texto">Conectando…</span>
         </p>
-        <button type="button" class="boton boton-chico boton-ayuda" id="abrir-ayuda" aria-haspopup="dialog" aria-controls="ayuda">
-            <svg class="icono" aria-hidden="true"><use href="#i-ayuda"></use></svg>
-            Ayuda
-        </button>
     </div>
 </header>
+
+<button type="button" class="boton-michi" id="abrir-ayuda" aria-haspopup="dialog" aria-controls="ayuda" aria-expanded="false" aria-label="Michi, ayuda">
+    <span>Michi</span>
+</button>
 
 <dialog class="ventana-ayuda" id="ayuda" aria-labelledby="ayuda-titulo">
 <div class="ventana-contenido">
@@ -82,10 +82,29 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
 
     <div id="ayuda-chat">
         <div class="chat" id="chat-mensajes" role="log" aria-live="polite"></div>
+        <button type="button" class="enlace-boton chat-limpiar" id="limpiar-chat">Limpiar chat</button>
         <p class="chat-titulo-opciones">Elige una pregunta:</p>
         <div class="chat-opciones" id="chat-opciones"></div>
         <button type="button" class="boton boton-chico chat-ver-mas" id="ver-mas">Ver más</button>
+        <?php if ((int) SOPORTE_CHAT_ID !== 0): ?>
+        <button type="button" class="boton boton-chico chat-ver-mas" id="abrir-soporte">Soporte en vivo</button>
+        <?php endif; ?>
     </div>
+
+    <?php if ((int) SOPORTE_CHAT_ID !== 0): ?>
+    <div id="ayuda-soporte" hidden>
+        <button type="button" class="enlace-boton chat-volver" id="volver-soporte">&larr; Volver a Michi</button>
+        <p class="ayuda">Escríbele al equipo técnico y te responderemos aquí mismo apenas podamos. También puedes usar los comandos del bot de Telegram: /estado, /resumen y /ayuda.</p>
+        <div class="chat" id="soporte-mensajes" role="log" aria-live="polite"></div>
+        <form class="soporte-form" id="soporte-form">
+            <?= campo_csrf() ?>
+            <label for="soporte-texto" class="oculto">Mensaje para soporte</label>
+            <textarea id="soporte-texto" name="texto" rows="2" maxlength="1000" required placeholder="Escribe tu mensaje…"></textarea>
+            <button type="submit" class="boton boton-chico">Enviar</button>
+        </form>
+        <p class="ayuda soporte-error" id="soporte-error" role="alert"></p>
+    </div>
+    <?php endif; ?>
 
     <div id="ayuda-guia" hidden>
         <button type="button" class="enlace-boton chat-volver" id="volver-chat">&larr; Volver al chat</button>

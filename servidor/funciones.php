@@ -51,6 +51,9 @@ if (!defined('URL_PUBLICA')) {
 if (!defined('MINUTOS_DESCONEXION')) {
     define('MINUTOS_DESCONEXION', 5);    // sin datos por este tiempo -> aviso de desconexión
 }
+if (!defined('SOPORTE_CHAT_ID')) {
+    define('SOPORTE_CHAT_ID', 0);        // chat de Telegram que atiende el soporte en vivo (0 = apagado)
+}
 
 // Dirección pública del sitio para enlaces que salen de la plataforma (Telegram, etiquetas QR):
 // la de config.php o, si no hay, la de la visita actual. Las visitas por 127.0.0.1 (el webhook

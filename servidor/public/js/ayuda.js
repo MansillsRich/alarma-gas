@@ -11,7 +11,7 @@
     if (!ventana || !botonAbrir) {
         return;
     }
-    if (typeof ventana.showModal !== 'function') {
+    if (typeof ventana.show !== 'function') {
         botonAbrir.hidden = true;          // navegador muy antiguo sin <dialog>
         return;
     }
@@ -110,9 +110,13 @@
     });
 
     // ---------- Pestañas: chat y "Ver más" ----------
+    var soporte = document.getElementById('ayuda-soporte');   // no existe si SOPORTE_CHAT_ID está apagado
     function mostrar(panel) {
         chat.hidden = panel !== 'chat';
         guia.hidden = panel !== 'guia';
+        if (soporte) {
+            soporte.hidden = panel !== 'soporte';
+        }
     }
     document.getElementById('ver-mas').addEventListener('click', function () {
         mostrar('guia');
@@ -124,21 +128,155 @@
         bajar();
     });
 
-    // ---------- Abrir y cerrar ----------
+    // ---------- Soporte en vivo (soporte.php <-> Telegram del equipo) ----------
+    if (soporte) {
+        var listaSoporte = document.getElementById('soporte-mensajes');
+        var formSoporte = document.getElementById('soporte-form');
+        var textoSoporte = document.getElementById('soporte-texto');
+        var errorSoporte = document.getElementById('soporte-error');
+        var tablero = document.getElementById('tablero');
+        var ultimoId = 0;
+        var consultando = false;
+
+        var agregarMensaje = function (m) {
+            var burbuja = document.createElement('div');
+            burbuja.className = 'chat-burbuja ' + (m.de === 'usuario' ? 'chat-usuario' : 'chat-michi');
+            if (m.de !== 'usuario') {
+                var autor = document.createElement('strong');
+                autor.textContent = m.de === 'soporte' ? 'Soporte' : 'Michi';
+                burbuja.appendChild(autor);
+            }
+            var p = document.createElement('p');
+            p.className = 'soporte-texto';
+            p.textContent = m.texto;
+            burbuja.appendChild(p);
+            listaSoporte.appendChild(burbuja);
+        };
+
+        var cargarSoporte = function () {
+            if (consultando) {
+                return;
+            }
+            consultando = true;
+            fetch('soporte.php?desde=' + ultimoId, { cache: 'no-store', credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (datos) {
+                    if (datos.ok && datos.mensajes.length) {
+                        datos.mensajes.forEach(function (m) {
+                            if (m.id > ultimoId) {
+                                agregarMensaje(m);
+                                ultimoId = m.id;
+                            }
+                        });
+                        listaSoporte.scrollTop = listaSoporte.scrollHeight;
+                    }
+                })
+                .catch(function () {})        // sin red: se reintenta en la próxima vuelta
+                .then(function () { consultando = false; });
+        };
+
+        // Solo se consulta mientras la pestaña está a la vista
+        setInterval(function () {
+            if (ventana.open && !soporte.hidden) {
+                cargarSoporte();
+            }
+        }, 3000);
+
+        document.getElementById('abrir-soporte').addEventListener('click', function () {
+            mostrar('soporte');
+            textoSoporte.focus();
+            cargarSoporte();
+        });
+        document.getElementById('volver-soporte').addEventListener('click', function () {
+            mostrar('chat');
+            document.getElementById('abrir-soporte').focus();
+            bajar();
+        });
+
+        formSoporte.addEventListener('submit', function (evento) {
+            evento.preventDefault();
+            if (textoSoporte.value.trim() === '') {
+                return;
+            }
+            var datos = new FormData(formSoporte);
+            datos.append('dispositivo', tablero ? tablero.dataset.dispositivo : '');
+            errorSoporte.textContent = '';
+            formSoporte.querySelector('button').disabled = true;
+            fetch('soporte.php', { method: 'POST', body: datos, credentials: 'same-origin' })
+                .then(function (r) {
+                    return r.json().catch(function () {
+                        return { ok: false, error: 'La página expiró. Recárgala e inténtalo de nuevo.' };
+                    });
+                })
+                .then(function (respuesta) {
+                    if (respuesta.ok && respuesta.comando) {
+                        // Comando (/estado, /resumen...): respuesta inmediata, no queda guardada
+                        textoSoporte.value = '';
+                        agregarMensaje({ de: 'usuario', texto: respuesta.comando });
+                        agregarMensaje({ de: 'bot', texto: respuesta.respuesta });
+                        listaSoporte.scrollTop = listaSoporte.scrollHeight;
+                    } else if (respuesta.ok) {
+                        textoSoporte.value = '';
+                        cargarSoporte();
+                    } else {
+                        errorSoporte.textContent = respuesta.error;
+                    }
+                })
+                .catch(function () {
+                    errorSoporte.textContent = 'No se pudo enviar. Revisa tu conexión.';
+                })
+                .then(function () {
+                    formSoporte.querySelector('button').disabled = false;
+                });
+        });
+        // Enter envía; Shift+Enter hace un salto de línea
+        textoSoporte.addEventListener('keydown', function (evento) {
+            if (evento.key === 'Enter' && !evento.shiftKey) {
+                evento.preventDefault();
+                formSoporte.requestSubmit();
+            }
+        });
+    }
+
+    // ---------- Botón flotante con la cara de Michi ----------
+    var caraBoton = michi.cloneNode(true);
+    caraBoton.removeAttribute('id');
+    botonAbrir.prepend(caraBoton);
+
+    // ---------- Abrir y cerrar (chat flotante, sin bloquear la página) ----------
     botonAbrir.addEventListener('click', function () {
+        if (ventana.open) {
+            ventana.close();
+            return;
+        }
         mostrar('chat');
-        ventana.showModal();
+        ventana.show();
+        botonAbrir.setAttribute('aria-expanded', 'true');
         if (!saludado) {
             saludado = true;
-            mensajeMichi(['¡Hola! Soy Michi 🐱', '¿En qué te puedo ayudar? Elige una pregunta de abajo.']);
+            saludar();
         }
         bajar();
+    });
+    function saludar() {
+        mensajeMichi(['¡Hola! Soy Michi 🐱', '¿En qué te puedo ayudar? Elige una pregunta de abajo.']);
+    }
+    document.getElementById('limpiar-chat').addEventListener('click', function () {
+        if (respondiendo) {
+            return;                          // no borrar mientras Michi está escribiendo
+        }
+        mensajes.textContent = '';
+        saludar();
     });
     document.getElementById('cerrar-ayuda').addEventListener('click', function () {
         ventana.close();
     });
-    ventana.addEventListener('click', function (evento) {
-        if (evento.target === ventana) {     // clic en el fondo oscuro, fuera de la ventana
+    ventana.addEventListener('close', function () {
+        botonAbrir.setAttribute('aria-expanded', 'false');
+        botonAbrir.focus();
+    });
+    document.addEventListener('keydown', function (evento) {
+        if (evento.key === 'Escape' && ventana.open) {   // show() no cierra con Esc como showModal()
             ventana.close();
         }
     });

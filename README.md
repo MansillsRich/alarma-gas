@@ -49,7 +49,7 @@ servidor/
     actualizar.sh         git pull + actualización de la base de datos
     https.sh              HTTPS gratuito con un dominio de DuckDNS y Let's Encrypt
     telegram.sh           conecta el bot de Telegram e instala su servicio
-    bot.php               servicio del bot: avisos, comandos, desconexiones y resumen diario
+    bot.php               servicio del bot: avisos, comandos, desconexiones, resumen diario y soporte en vivo
     avisos.php            textos de los avisos y envío a Telegram / CallMeBot
     crear_admin.php       da permisos de administrador a una cuenta
     base_datos.sql        tablas (se aplican con migrar.php)
@@ -59,6 +59,7 @@ servidor/
         login.php, registro.php, perfil.php, salir.php     cuentas
         panel.php, hogar.php, vincular.php                  hogares y equipos
         dispositivo.php, api.php                            dashboard de un equipo
+        soporte.php                                         soporte en vivo (pestaña de Michi <-> Telegram)
         admin.php, etiqueta.php                             registro de equipos y etiquetas QR
         ingest.php                                          recibe los datos desde EMQX
         emqx_auth.php, emqx_acl.php                         EMQX valida cada equipo aquí
@@ -215,6 +216,17 @@ como es un servicio gratuito compartido puede tardar unos segundos. Una llamada 
 de teléfono común necesita un servicio pagado (por ejemplo Twilio).
 
 Ver lo que hace el bot: `sudo journalctl -u alarma-gas-bot -f`.
+
+**Soporte en vivo (pestaña de Michi).** Los mensajes que la gente escribe en **Michi > Soporte en vivo**
+llegan a un chat de Telegram del equipo; para contestar, usar **Responder** sobre el mensaje y la
+respuesta aparece en la web. Para activarlo:
+
+1. Crear un grupo de Telegram con el equipo y agregar el bot (sirve también el chat de una sola persona).
+2. Obtener el ID del chat: detener el bot (`sudo systemctl stop alarma-gas-bot`), escribir algo en el
+   grupo y abrir `https://api.telegram.org/bot<TOKEN>/getUpdates`; el ID es `chat.id` (en grupos empieza
+   con `-`). Para una persona que ya conectó Telegram en Perfil: `SELECT telegram_chat_id FROM usuarios WHERE email = '...'`.
+3. Agregar a `servidor/config.php` la línea `define('SOPORTE_CHAT_ID', -100...);` y
+   `sudo systemctl restart alarma-gas-bot`. Sin esa línea la pestaña no aparece.
 
 ## 3. Registrar un equipo y vincularlo a un hogar
 
