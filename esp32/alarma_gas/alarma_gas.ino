@@ -2,12 +2,13 @@
 //  Detector de gas con monitoreo remoto
 //  TINF1121V Programación Robótica - UCT 2026
 //
-//  Sensores: MQ-2 (gas/humo) y DHT11 (temperatura y humedad)
-//  Función:  detecta gas y avisa; no corta el suministro.
+//  Sensores: MQ-2 (gas/humo), DHT11 (temperatura y humedad) y Buzzer en G19
+//  Función:  detecta gas, hace sonar alarma local escalonada y avisa por red;
+//            no corta el suministro.
 //  Envío:    JSON por MQTT a EMQX cada 2 s (y al instante cuando cambia el estado)
 //
 //  Bibliotecas (Arduino IDE > Administrador de bibliotecas):
-//    - PubSubClient (Nick O'Leary)
+//    - PubSubClfient (Nick O'Leary)
 //    - DHT sensor library (Adafruit) + Adafruit Unified Sensor
 //
 //  Diseño: la lectura del gas corre en su propia tarea, separada del WiFi,
@@ -17,6 +18,7 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <DHT.h>
+#include <driver/gpio.h>
 
 // config.h tiene las claves de cada integrante y NO se sube a GitHub.
 #if __has_include("config.h")
@@ -32,12 +34,23 @@
 #ifndef MQTT_USUARIO
 #define MQTT_USUARIO ID_EQUIPO
 #endif
+#ifndef PIN_BUZZER
+#define PIN_BUZZER 19
+#endif
+#ifndef BUZZER_PASIVO
+#define BUZZER_PASIVO true
+#endif
+#ifndef BUZZER_NORMALIZADO_S
+#define BUZZER_NORMALIZADO_S 60
+#endif
 
-// ---------- Estado compartido entre la tarea del sensor y loop() ----------
-volatile int  gasActual      = 0;      // lectura analógica promedio del MQ-2 (0-4095)
-volatile bool alarmaGas      = false;  // true mientras el gas está sobre el umbral
-volatile bool calentando     = true;   // el MQ-2 se está estabilizando
-volatile bool cambioDeEstado = true;   // pide un envío inmediato al servidor
+// ---------- Estado compartido entre las tareas locales y loop() ----------
+volatile int           gasActual             = 0;      // lectura analógica promedio del MQ-2 (0-4095)
+volatile bool          alarmaGas             = false;  // true mientras el gas está sobre el umbral
+volatile bool          calentando            = true;   // el MQ-2 se está estabilizando
+volatile bool          cambioDeEstado        = true;   // pide un envío inmediato al servidor
+volatile bool          pendienteSonidoNormal = false;  // espera tras normalizarse para sonar confirmación
+volatile unsigned long instanteNormalizado   = 0;      // millis() en que el gas volvió bajo el umbral
 
 // ---------- Objetos ----------
 DHT dht(PIN_DHT, TIPO_DHT);
@@ -81,16 +94,137 @@ void tareaGas(void *parametro) {
     if (!enCalentamiento) {
       if (!alarmaGas && gas >= GAS_UMBRAL) {
         alarmaGas = true;
+        pendienteSonidoNormal = false;
         cambioDeEstado = true;
         Serial.println("ALERTA: gas sobre el umbral.");
       } else if (alarmaGas && gas < (GAS_UMBRAL - GAS_HISTERESIS)) {
         alarmaGas = false;
+        instanteNormalizado = millis();
+        pendienteSonidoNormal = true;
         cambioDeEstado = true;
-        Serial.println("El gas volvió a un nivel normal.");
+        Serial.print("El gas volvió a un nivel normal. Sonido de confirmación en ");
+        Serial.print(BUZZER_NORMALIZADO_S);
+        Serial.println(" s si se mantiene estable.");
       }
     }
 
     vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+
+// =====================================================================
+//  Buzzer local (G19): alarma intermitente rápida a máxima potencia y
+//  confirmación al minuto (60 s) de haberse normalizado. Corre en su
+//  propia tarea para no depender del WiFi ni bloquear el MQ-2.
+// =====================================================================
+void sonarBuzzer(unsigned int frecuenciaHz) {
+#if BUZZER_PASIVO
+  tone(PIN_BUZZER, frecuenciaHz);
+#else
+  (void)frecuenciaHz;
+  digitalWrite(PIN_BUZZER, HIGH);
+#endif
+  // Fuerza la corriente máxima de salida del GPIO en la ESP32 (~40 mA) para máximo volumen
+  gpio_set_drive_capability((gpio_num_t)PIN_BUZZER, GPIO_DRIVE_CAP_3);
+}
+
+void silenciarBuzzer() {
+#if BUZZER_PASIVO
+  noTone(PIN_BUZZER);
+#else
+  digitalWrite(PIN_BUZZER, LOW);
+#endif
+}
+
+// Espera en tramos de 10 ms: si cambia alarmaGas corta de inmediato
+bool esperarConAlarmaActiva(unsigned long ms) {
+  unsigned long t0 = millis();
+  while (millis() - t0 < ms) {
+    if (!alarmaGas) {
+      return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  return true;
+}
+
+// Sonido característico de "aire estabilizado" al cumplir 1 minuto normal (3 cortos ascendentes + 1 largo)
+void reproducirSonidoNormalizado() {
+  const unsigned int notas[]     = {2200, 2600, 3000, 3400};
+  const unsigned long duracion[] = {110,  110,  110,  550};
+  const unsigned long pausa[]    = {80,   80,   110,  0};
+
+  for (int i = 0; i < 4; i++) {
+    if (alarmaGas) {
+      silenciarBuzzer();
+      return;  // si vuelve a subir el gas en medio del tono, prioriza la alarma
+    }
+    sonarBuzzer(notas[i]);
+    vTaskDelay(pdMS_TO_TICKS(duracion[i]));
+    silenciarBuzzer();
+    if (pausa[i] > 0) {
+      vTaskDelay(pdMS_TO_TICKS(pausa[i]));
+    }
+  }
+}
+
+// Doble pitido fuerte al encender para comprobar que el buzzer en G19 responde
+void probarBuzzerInicio() {
+  sonarBuzzer(2800);
+  delay(70);
+  silenciarBuzzer();
+  delay(60);
+  sonarBuzzer(3200);
+  delay(90);
+  silenciarBuzzer();
+}
+
+void tareaBuzzer(void *parametro) {
+  (void)parametro;
+  bool alternarTono = false;
+
+  for (;;) {
+    if (alarmaGas) {
+      int exceso = gasActual - GAS_UMBRAL;
+
+      if (exceso < 400) {
+        // Nivel 1 (apenas supera el umbral): ráfagas rápidas de 6 pitidos seguidos en frecuencia resonante
+        for (int r = 0; r < 6 && alarmaGas; r++) {
+          sonarBuzzer(2800);
+          if (!esperarConAlarmaActiva(65)) { silenciarBuzzer(); break; }
+          silenciarBuzzer();
+          if (!esperarConAlarmaActiva(45)) { break; }
+          if (gasActual - GAS_UMBRAL >= 400) { break; } // sube de nivel sin esperar a terminar la ráfaga
+        }
+        if (alarmaGas && (gasActual - GAS_UMBRAL < 400)) {
+          esperarConAlarmaActiva(130);
+        }
+      } else if (exceso < 900) {
+        // Nivel 2 (gas subiendo): repetición intermitente continua muy rápida (~11 pulsos/s)
+        sonarBuzzer(3100);
+        if (!esperarConAlarmaActiva(50)) { silenciarBuzzer(); continue; }
+        silenciarBuzzer();
+        esperarConAlarmaActiva(40);
+      } else {
+        // Nivel 3 (peligro crítico): ráfaga intermitente frenética alternando picos de máxima potencia (~15 pulsos/s)
+        sonarBuzzer(alternarTono ? 3450 : 2800);
+        alternarTono = !alternarTono;
+        if (!esperarConAlarmaActiva(40)) { silenciarBuzzer(); continue; }
+        silenciarBuzzer();
+        esperarConAlarmaActiva(25);
+      }
+    } else {
+      silenciarBuzzer();
+      alternarTono = false;
+
+      if (pendienteSonidoNormal && (millis() - instanteNormalizado >= (BUZZER_NORMALIZADO_S * 1000UL))) {
+        pendienteSonidoNormal = false;
+        Serial.println("Confirmación sonora: 1 minuto con gas normalizado.");
+        reproducirSonidoNormalizado();
+      }
+
+      vTaskDelay(pdMS_TO_TICKS(40));
+    }
   }
 }
 
@@ -203,10 +337,17 @@ void setup() {
   Serial.println();
   Serial.println("=== Detector de gas - iniciando ===");
 
+#if !BUZZER_PASIVO
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_BUZZER, LOW);
+#endif
+  probarBuzzerInicio();
+
   dht.begin();
 
-  // La detección arranca antes que la red y nunca depende de ella
+  // La detección y la alarma sonora arrancan antes que la red y nunca dependen de ella
   xTaskCreatePinnedToCore(tareaGas, "gas", 4096, NULL, 2, NULL, 1);
+  xTaskCreatePinnedToCore(tareaBuzzer, "buzzer", 4096, NULL, 2, NULL, 1);
   Serial.print("Calentando sensor MQ-2 durante ");
   Serial.print(MQ2_CALENTAMIENTO_S);
   Serial.println(" s...");
