@@ -1,5 +1,6 @@
 // =====================================================================
 //  ayuda.js - Botón Ayuda: chat de preguntas frecuentes con Michi
+//  (o el asistente que se elija: Doggo, Canario o Rata)
 //  y la guía del panel en la pestaña "Ver más".
 //  Las preguntas y respuestas están en js/preguntas.js.
 // =====================================================================
@@ -22,6 +23,8 @@
     var mensajes = document.getElementById('chat-mensajes');
     var opciones = document.getElementById('chat-opciones');
     var michi = document.getElementById('michi');
+    var nombre = 'Michi';                  // asistente elegido (ver "Cambiar asistente")
+    var emoji = '🐱';
     var saludado = false;
     var respondiendo = false;
 
@@ -76,7 +79,7 @@
         var fila = mensajeMichi([]);
         var burbuja = fila.querySelector('.chat-burbuja');
         burbuja.classList.add('chat-escribiendo');
-        burbuja.setAttribute('aria-label', 'Michi está escribiendo');
+        burbuja.setAttribute('aria-label', nombre + ' está escribiendo');
         burbuja.innerHTML = '<span></span><span></span><span></span>';
         return fila;
     }
@@ -143,7 +146,7 @@
             burbuja.className = 'chat-burbuja ' + (m.de === 'usuario' ? 'chat-usuario' : 'chat-michi');
             if (m.de !== 'usuario') {
                 var autor = document.createElement('strong');
-                autor.textContent = m.de === 'soporte' ? 'Soporte' : 'Michi';
+                autor.textContent = m.de === 'soporte' ? 'Soporte' : nombre;
                 burbuja.appendChild(autor);
             }
             var p = document.createElement('p');
@@ -238,10 +241,61 @@
         });
     }
 
-    // ---------- Botón flotante con la cara de Michi ----------
+    // ---------- Botón flotante con la cara del asistente ----------
     var caraBoton = michi.cloneNode(true);
     caraBoton.removeAttribute('id');
     botonAbrir.prepend(caraBoton);
+
+    // ---------- Cambiar asistente: Michi, Doggo, Canario o Rata ----------
+    var botonCambiar = document.getElementById('cambiar-asistente');
+    var menuAsistentes = document.getElementById('menu-asistentes');
+    var asistentes = menuAsistentes.querySelectorAll('.asistente-opcion');
+
+    function usarAsistente(opcion) {
+        var dibujo = opcion.querySelector('svg').innerHTML;
+        michi.innerHTML = dibujo;          // las caritas de los mensajes nuevos se copian de aquí
+        caraBoton.innerHTML = dibujo;
+        nombre = opcion.dataset.nombre;
+        emoji = opcion.dataset.emoji;
+        document.getElementById('ayuda-titulo').textContent = nombre;
+        botonAbrir.querySelector('span').textContent = nombre;
+        botonAbrir.setAttribute('aria-label', nombre + ', ayuda');
+        asistentes.forEach(function (o) {
+            o.setAttribute('aria-pressed', o === opcion ? 'true' : 'false');
+        });
+    }
+    function abrirMenu(abrir) {
+        menuAsistentes.hidden = !abrir;
+        botonCambiar.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    }
+
+    var guardado = null;
+    try {
+        guardado = localStorage.getItem('asistente');
+    } catch (e) {}                         // modo privado o almacenamiento bloqueado: queda Michi
+    usarAsistente(Array.prototype.find.call(asistentes, function (o) {
+        return o.dataset.nombre === guardado;
+    }) || asistentes[0]);
+
+    botonCambiar.addEventListener('click', function () {
+        abrirMenu(menuAsistentes.hidden);
+    });
+    asistentes.forEach(function (opcion) {
+        opcion.addEventListener('click', function () {
+            abrirMenu(false);
+            botonCambiar.focus();
+            if (opcion.dataset.nombre === nombre) {
+                return;
+            }
+            usarAsistente(opcion);
+            try {
+                localStorage.setItem('asistente', nombre);
+            } catch (e) {}
+            mostrar('chat');
+            saludar();
+            bajar();
+        });
+    });
 
     // ---------- Abrir y cerrar (chat flotante, sin bloquear la página) ----------
     botonAbrir.addEventListener('click', function () {
@@ -259,7 +313,7 @@
         bajar();
     });
     function saludar() {
-        mensajeMichi(['¡Hola! Soy Michi 🐱', '¿En qué te puedo ayudar? Elige una pregunta de abajo.']);
+        mensajeMichi(['¡Hola! Soy ' + nombre + ' ' + emoji, '¿En qué te puedo ayudar? Elige una pregunta de abajo.']);
     }
     document.getElementById('limpiar-chat').addEventListener('click', function () {
         if (respondiendo) {

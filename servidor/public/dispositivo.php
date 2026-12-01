@@ -51,7 +51,22 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
 <div class="ventana-contenido">
     <div class="ventana-cabecera">
         <div class="michi-cabecera">
-            <svg class="michi" id="michi" viewBox="0 0 64 64" aria-hidden="true">
+            <svg class="michi" id="michi" viewBox="0 0 64 64" aria-hidden="true"></svg>
+            <div>
+                <h2 id="ayuda-titulo">Michi</h2>
+                <p class="michi-subtitulo">Asistente de ayuda</p>
+                <button type="button" class="enlace-boton cambiar-asistente" id="cambiar-asistente" aria-expanded="false" aria-controls="menu-asistentes">Cambiar asistente</button>
+            </div>
+        </div>
+        <button type="button" class="boton-cerrar" id="cerrar-ayuda" aria-label="Cerrar ayuda">
+            <svg class="icono" aria-hidden="true"><use href="#i-cerrar"></use></svg>
+        </button>
+    </div>
+
+    <!-- Asistentes: cada botón guarda su carita; ayuda.js la copia a la cabecera y al botón flotante -->
+    <div class="menu-asistentes" id="menu-asistentes" hidden>
+        <button type="button" class="asistente-opcion" data-nombre="Michi" data-emoji="🐱">
+            <svg class="michi" viewBox="0 0 64 64" aria-hidden="true">
                 <path class="michi-pelo" d="M9 30 13 5l16 11zM55 30 51 5 35 16z"/>
                 <path class="michi-oreja" d="M13.5 24 15.5 10l9 6.5zM50.5 24 48.5 10l-9 6.5z"/>
                 <ellipse class="michi-pelo" cx="32" cy="36" rx="24" ry="21"/>
@@ -70,13 +85,69 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
                 <path class="michi-boca" d="M32 44.5q-1.5 3-5 1.5M32 44.5q1.5 3 5 1.5"/>
                 <path class="michi-bigote" d="M23 46 5 43M23 48.5 5 50M41 46l18-3M41 48.5l18 1.5"/>
             </svg>
-            <div>
-                <h2 id="ayuda-titulo">Michi</h2>
-                <p class="michi-subtitulo">Asistente de ayuda</p>
-            </div>
-        </div>
-        <button type="button" class="boton-cerrar" id="cerrar-ayuda" aria-label="Cerrar ayuda">
-            <svg class="icono" aria-hidden="true"><use href="#i-cerrar"></use></svg>
+            <span>Michi</span>
+        </button>
+        <button type="button" class="asistente-opcion" data-nombre="Doggo" data-emoji="🐶">
+            <svg class="michi" viewBox="0 0 64 64" aria-hidden="true">
+                <path class="doggo-oreja" d="M15 13Q3 15 2 32q0 15 7 18 6 1 8-5l3-26q-1-6-5-6zM49 13q12 2 13 19 0 15-7 18-6 1-8-5l-3-26q1-6 5-6z"/>
+                <ellipse class="doggo-pelo" cx="32" cy="36" rx="22" ry="21"/>
+                <ellipse class="doggo-mancha" cx="43" cy="31" rx="9.5" ry="9"/>
+                <ellipse class="doggo-hocico" cx="32" cy="47" rx="12" ry="9"/>
+                <circle class="michi-iris" cx="22" cy="34" r="6.5"/>
+                <circle class="michi-iris" cx="42" cy="34" r="6.5"/>
+                <circle class="michi-pupila" cx="22" cy="34" r="5"/>
+                <circle class="michi-pupila" cx="42" cy="34" r="5"/>
+                <circle class="michi-brillo" cx="20" cy="32" r="1.6"/>
+                <circle class="michi-brillo" cx="40" cy="32" r="1.6"/>
+                <rect class="michi-parpado doggo-pelo" x="15" y="27" width="14" height="14" rx="7"/>
+                <rect class="michi-parpado doggo-mancha" x="35" y="27" width="14" height="14" rx="7"/>
+                <path class="asistente-lengua" d="M29.5 49.5h5q0 6-2.5 6t-2.5-6z"/>
+                <ellipse class="michi-pupila" cx="32" cy="43" rx="4" ry="3"/>
+                <path class="michi-boca" d="M32 46q-1.5 3-5 1.5M32 46q1.5 3 5 1.5"/>
+            </svg>
+            <span>Doggo</span>
+        </button>
+        <button type="button" class="asistente-opcion" data-nombre="Canario" data-emoji="🐤">
+            <svg class="michi" viewBox="0 0 64 64" aria-hidden="true">
+                <path class="canario-pluma" d="M27 17q-4-9 2-13 0 7 4 10zM33 15q2-9 10-9-4 4-4 10z"/>
+                <ellipse class="canario-pluma" cx="32" cy="36" rx="22" ry="22"/>
+                <circle class="canario-mejilla" cx="16.5" cy="45" r="4"/>
+                <circle class="canario-mejilla" cx="47.5" cy="45" r="4"/>
+                <circle class="michi-iris" cx="22" cy="34" r="6.5"/>
+                <circle class="michi-iris" cx="42" cy="34" r="6.5"/>
+                <circle class="michi-pupila" cx="22" cy="34" r="5"/>
+                <circle class="michi-pupila" cx="42" cy="34" r="5"/>
+                <circle class="michi-brillo" cx="20" cy="32" r="1.6"/>
+                <circle class="michi-brillo" cx="40" cy="32" r="1.6"/>
+                <rect class="michi-parpado canario-pluma" x="15" y="27" width="14" height="14" rx="7"/>
+                <rect class="michi-parpado canario-pluma" x="35" y="27" width="14" height="14" rx="7"/>
+                <path class="canario-pico-bajo" d="M28 46.5h8L32 51z"/>
+                <path class="canario-pico" d="M25.5 41.5h13L32 47.5z"/>
+            </svg>
+            <span>Canario</span>
+        </button>
+        <button type="button" class="asistente-opcion" data-nombre="Rata" data-emoji="🐭">
+            <svg class="michi" viewBox="0 0 64 64" aria-hidden="true">
+                <circle class="rata-pelo" cx="14" cy="17" r="11.5"/>
+                <circle class="rata-pelo" cx="50" cy="17" r="11.5"/>
+                <circle class="rata-oreja" cx="14" cy="17" r="7.5"/>
+                <circle class="rata-oreja" cx="50" cy="17" r="7.5"/>
+                <ellipse class="rata-pelo" cx="32" cy="38" rx="21" ry="19"/>
+                <ellipse class="rata-hocico" cx="32" cy="47" rx="9.5" ry="7.5"/>
+                <circle class="michi-iris" cx="22" cy="34" r="6.5"/>
+                <circle class="michi-iris" cx="42" cy="34" r="6.5"/>
+                <circle class="michi-pupila" cx="22" cy="34" r="5"/>
+                <circle class="michi-pupila" cx="42" cy="34" r="5"/>
+                <circle class="michi-brillo" cx="20" cy="32" r="1.6"/>
+                <circle class="michi-brillo" cx="40" cy="32" r="1.6"/>
+                <rect class="michi-parpado rata-pelo" x="15" y="27" width="14" height="14" rx="7"/>
+                <rect class="michi-parpado rata-pelo" x="35" y="27" width="14" height="14" rx="7"/>
+                <path class="rata-diente" d="M30 49.5h4v4.5h-4zM32 49.5v4.5"/>
+                <ellipse class="rata-nariz" cx="32" cy="43" rx="3.2" ry="2.4"/>
+                <path class="michi-boca" d="M32 45.5q-1.5 3-5 1.5M32 45.5q1.5 3 5 1.5"/>
+                <path class="michi-bigote" d="M24 46 6 42M24 48.5 6 50M40 46l18-4M40 48.5l18 1.5"/>
+            </svg>
+            <span>Rata</span>
         </button>
     </div>
 
