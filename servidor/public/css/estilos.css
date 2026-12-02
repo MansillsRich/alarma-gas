@@ -143,8 +143,6 @@ p { margin: 0; }
     align-items: center;
     gap: 10px 16px;
 }
-.boton-ayuda { gap: 6px; }
-.boton-ayuda .icono,
 .boton-cerrar .icono {
     width: 20px; height: 20px;
     fill: none; stroke: currentColor; stroke-width: 2;
@@ -152,9 +150,40 @@ p { margin: 0; }
 }
 
 /* ---------- Ventana de ayuda ---------- */
+/* Botón flotante de Michi: queda fijo en la esquina mientras se hace scroll */
+.boton-michi {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 12px 6px;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--tinta);
+    background: var(--superficie);
+    border: 1px solid var(--linea);
+    border-radius: 18px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+}
+.boton-michi:hover { transform: translateY(-2px); }
+.boton-michi:focus-visible { outline: 3px solid var(--enlace); outline-offset: 2px; }
+body:has(.boton-michi) { padding-bottom: 110px; }  /* que el botón no tape lo último de la página */
+
+/* Chat flotante: se abre sobre el botón y también queda fijo con el scroll */
 .ventana-ayuda {
-    width: min(560px, calc(100% - 32px));
-    max-height: calc(100% - 32px);
+    position: fixed;
+    inset: auto 16px 112px auto;
+    z-index: 50;
+    margin: 0;
+    width: min(420px, calc(100% - 32px));
+    max-height: calc(100vh - 128px);
+    overflow-y: auto;
     padding: 0;
     color: var(--tinta);
     background: var(--superficie);
@@ -162,7 +191,6 @@ p { margin: 0; }
     border-radius: var(--radio);
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
 }
-.ventana-ayuda::backdrop { background: rgba(10, 15, 18, 0.55); }
 .ventana-contenido { padding: 22px 24px 24px; }
 .ventana-cabecera {
     display: flex;
@@ -224,12 +252,60 @@ p { margin: 0; }
     95% { transform: scaleY(1); }
 }
 
+/* Otros asistentes, mismo estilo que Michi (van después: sus párpados usan el color del pelaje) */
+.doggo-pelo { fill: #c68a4e; }
+.doggo-oreja { fill: #7a4a26; }
+.doggo-mancha { fill: #9c6236; }
+.doggo-hocico { fill: #f1dcc0; }
+.asistente-lengua { fill: #e8798a; }
+.canario-pluma { fill: #f5c518; }
+.canario-mejilla { fill: #f4a259; opacity: 0.7; }
+.canario-pico { fill: #f08a24; }
+.canario-pico-bajo { fill: #c96510; }
+.rata-pelo { fill: #a7abb3; }
+.rata-oreja { fill: #f2b8c6; }
+.rata-hocico { fill: #d9dbe0; }
+.rata-nariz { fill: #e58fa3; }
+.rata-diente { fill: #ffffff; stroke: #777; stroke-width: 0.8; }
+
+/* Menú "Cambiar asistente" */
+.enlace-boton.cambiar-asistente { margin-top: 2px; font-size: 0.85rem; }
+.menu-asistentes {
+    display: flex;
+    gap: 8px;
+    margin: 10px 0 4px;
+    padding: 10px;
+    background: var(--papel);
+    border: 1px solid var(--linea);
+    border-radius: 12px;
+}
+.menu-asistentes[hidden] { display: none; }
+.asistente-opcion {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 4px;
+    font: inherit;
+    font-size: 0.85rem;
+    color: var(--tinta);
+    background: var(--superficie);
+    border: 1.5px solid var(--linea);
+    border-radius: 12px;
+    cursor: pointer;
+}
+.asistente-opcion:hover { border-color: var(--enlace); }
+.asistente-opcion[aria-pressed="true"] { border-color: var(--enlace); background: var(--info-suave); }
+.asistente-opcion .michi { width: 44px; height: 44px; }
+
 /* ---------- Chat ---------- */
 .chat {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    max-height: min(46vh, 380px);
+    max-height: min(40vh, 320px);
     overflow-y: auto;
     padding: 14px 2px 6px;
     margin-top: 8px;
@@ -280,6 +356,24 @@ p { margin: 0; }
 .chat-opcion:hover { background: var(--info-suave); }
 .chat-ver-mas { margin-top: 16px; width: 100%; }
 .chat-volver { margin-top: 6px; }
+/* Soporte en vivo */
+.chat-ver-mas + .chat-ver-mas { margin-top: 8px; }
+.soporte-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+.soporte-form { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
+.soporte-form textarea {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    font: inherit;
+    color: var(--tinta);
+    background: var(--papel);
+    border: 1px solid var(--borde-campo);
+    border-radius: 8px;
+    resize: vertical;
+}
+.soporte-error:empty { display: none; }
+.soporte-error { margin-top: 6px; color: var(--critico-texto); }
+.enlace-boton.chat-limpiar { display: block; margin: 4px 0 0 auto; font-size: 0.85rem; }
 @media (prefers-reduced-motion: reduce) {
     .michi-parpado,
     .chat-escribiendo span { animation: none; }

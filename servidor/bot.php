@@ -8,6 +8,7 @@
 //   2. Envía los avisos pendientes de la tabla "notificaciones"
 //   3. Revisa si algún equipo dejó de enviar datos
 //   4. Manda el resumen diario a la hora que eligió cada persona
+//   5. Soporte en vivo: reenvía los mensajes de la web y devuelve las respuestas
 //
 //  Probarlo a mano:  php servidor/bot.php      (Ctrl+C para salir)
 //  Ver su registro:  sudo journalctl -u alarma-gas-bot -f
@@ -44,6 +45,10 @@ function texto_ayuda()
 function procesar_mensaje($bd, $mensaje)
 {
     $chat = $mensaje['chat'] ?? [];
+    if ((int) SOPORTE_CHAT_ID !== 0 && (int) ($chat['id'] ?? 0) === (int) SOPORTE_CHAT_ID
+        && isset($mensaje['reply_to_message']) && respuesta_soporte($bd, $mensaje)) {
+        return;
+    }
     if (($chat['type'] ?? '') !== 'private' || !isset($chat['id'])) {
         return;                                       // solo conversaciones directas con el bot
     }
@@ -213,6 +218,73 @@ function enviar_pendientes($bd)
 }
 
 // ---------------------------------------------------------------------
+//  Soporte en vivo: mensajes de la web -> chat SOPORTE_CHAT_ID, y las
+//  respuestas ("Responder" sobre un mensaje) -> de vuelta a la web
+// ---------------------------------------------------------------------
+
+function enviar_soporte($bd)
+{
+    $filas = consultar_todas(
+        $bd,
+        'SELECT s.id, s.texto, u.nombre, u.email, d.nombre AS equipo, d.serial
+         FROM soporte_mensajes s
+         JOIN usuarios u ON u.id = s.usuario_id
+         LEFT JOIN dispositivos d ON d.id = s.dispositivo_id
+         WHERE s.estado = \'pendiente\' AND s.de = \'usuario\'
+         ORDER BY s.id LIMIT 20'
+    );
+    foreach ($filas as $fila) {
+        $texto = '💬 <b>Soporte</b> · ' . h($fila['nombre']) . ' (' . h($fila['email']) . ')'
+            . ($fila['serial'] !== null ? "\nEquipo: " . h($fila['equipo'] ?? '') . ' (' . h($fila['serial']) . ')' : '')
+            . "\n\n" . h($fila['texto'])
+            . "\n\n<i>Usa «Responder» sobre este mensaje para contestarle.</i>";
+        $respuesta = enviar_telegram(SOPORTE_CHAT_ID, $texto);
+        if (!empty($respuesta['ok'])) {
+            consultar(
+                $bd,
+                'UPDATE soporte_mensajes SET estado = \'enviado\', telegram_msg_id = ? WHERE id = ?',
+                'ii',
+                [(int) $respuesta['result']['message_id'], $fila['id']]
+            );
+        } elseif (in_array($respuesta['error_code'] ?? 0, [400, 403], true)) {
+            // SOPORTE_CHAT_ID mal puesto o el bot fue sacado del grupo: no se reintenta para siempre
+            consultar($bd, 'UPDATE soporte_mensajes SET estado = \'fallido\' WHERE id = ?', 'i', [$fila['id']]);
+            registro("soporte {$fila['id']} falló: " . ($respuesta['description'] ?? ''));
+        } else {
+            registro("soporte {$fila['id']} se reintentará: " . ($respuesta['description'] ?? 'sin respuesta'));
+            return;                       // Telegram no responde o pidió esperar: sigue en la próxima vuelta
+        }
+    }
+}
+
+// Devuelve true si el mensaje era una respuesta a un mensaje de soporte
+function respuesta_soporte($bd, $mensaje)
+{
+    $original = consultar_fila(
+        $bd,
+        'SELECT usuario_id FROM soporte_mensajes WHERE telegram_msg_id = ? AND de = \'usuario\' LIMIT 1',
+        'i',
+        [(int) ($mensaje['reply_to_message']['message_id'] ?? 0)]
+    );
+    if (!$original) {
+        return false;
+    }
+    $texto = trim((string) ($mensaje['text'] ?? ''));
+    if ($texto === '') {
+        enviar_telegram(SOPORTE_CHAT_ID, 'Solo se pueden enviar textos al chat de soporte.');
+        return true;
+    }
+    consultar(
+        $bd,
+        'INSERT INTO soporte_mensajes (usuario_id, de, texto, estado) VALUES (?, \'soporte\', ?, \'enviado\')',
+        'is',
+        [$original['usuario_id'], mb_substr($texto, 0, 1000)]
+    );
+    registro("soporte respondió a la cuenta {$original['usuario_id']}");
+    return true;
+}
+
+// ---------------------------------------------------------------------
 //  3. Equipos que dejaron de enviar datos
 // ---------------------------------------------------------------------
 
@@ -312,6 +384,9 @@ while (true) {
                 }
             }
             enviar_pendientes($bd);
+            if ((int) SOPORTE_CHAT_ID !== 0) {
+                enviar_soporte($bd);
+            }
         } elseif (twilio_configurado()) {
             enviar_pendientes($bd);
             sleep(2);

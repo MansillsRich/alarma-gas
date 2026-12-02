@@ -137,3 +137,22 @@ CREATE TABLE IF NOT EXISTS notificaciones (
     INDEX idx_notificaciones_cola (estado, enviar_desde),
     CONSTRAINT fk_notificaciones_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Soporte en vivo: conversación de cada cuenta con el equipo de soporte.
+-- Los mensajes del usuario los envía bot.php al chat SOPORTE_CHAT_ID; las respuestas
+-- (con "Responder" en Telegram) vuelven aquí y la pestaña Soporte las muestra.
+CREATE TABLE IF NOT EXISTS soporte_mensajes (
+    id               INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    usuario_id       INT UNSIGNED     NOT NULL,
+    dispositivo_id   INT UNSIGNED     NULL,             -- equipo desde el que escribió (contexto para soporte)
+    de               ENUM('usuario','soporte') NOT NULL,
+    texto            VARCHAR(1000)    NOT NULL,
+    estado           ENUM('pendiente','enviado','fallido') NOT NULL DEFAULT 'pendiente',
+    telegram_msg_id  BIGINT           NULL,             -- id del mensaje en el chat de soporte (para saber a quién responde)
+    creado_en        TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    INDEX idx_soporte_usuario (usuario_id, id),
+    INDEX idx_soporte_estado (estado),
+    INDEX idx_soporte_telegram (telegram_msg_id),
+    CONSTRAINT fk_soporte_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
