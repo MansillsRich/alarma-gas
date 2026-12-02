@@ -156,3 +156,38 @@ CREATE TABLE IF NOT EXISTS soporte_mensajes (
     INDEX idx_soporte_telegram (telegram_msg_id),
     CONSTRAINT fk_soporte_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Sesiones persistentes ("Mantener sesión iniciada" por 30 días mediante cookie segura)
+CREATE TABLE IF NOT EXISTS sesiones_recordadas (
+    id               INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    usuario_id       INT UNSIGNED     NOT NULL,
+    selector         CHAR(24)         NOT NULL,
+    validador_hash   CHAR(64)         NOT NULL,
+    expira_en        TIMESTAMP        NOT NULL,
+    creado_en        TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_sesiones_selector (selector),
+    INDEX idx_sesiones_expira (expira_en),
+    CONSTRAINT fk_sesiones_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Passkeys / WebAuthn (Touch ID, Face ID, Windows Hello o llave de seguridad)
+CREATE TABLE IF NOT EXISTS passkeys (
+    id               INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    usuario_id       INT UNSIGNED     NOT NULL,
+    credencial_id    VARCHAR(512)     NOT NULL,
+    clave_publica    TEXT             NOT NULL,
+    algoritmo        SMALLINT         NOT NULL DEFAULT -7,
+    contador         INT UNSIGNED     NOT NULL DEFAULT 0,
+    nombre           VARCHAR(80)      NOT NULL,
+    ultimo_uso       TIMESTAMP        NULL,
+    creado_en        TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_passkeys_credencial (credencial_id),
+    INDEX idx_passkeys_usuario (usuario_id),
+    CONSTRAINT fk_passkeys_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Inicio de sesión con Google (OAuth 2.0 OpenID Connect)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS google_id VARCHAR(80) NULL DEFAULT NULL;
+CREATE INDEX IF NOT EXISTS idx_usuarios_google ON usuarios (google_id);

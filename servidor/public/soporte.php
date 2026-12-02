@@ -10,7 +10,7 @@
 // =====================================================================
 
 require_once __DIR__ . '/../sesion.php';
-require_once __DIR__ . '/../avisos.php';
+require_once __DIR__ . '/../asistente.php';
 
 const LARGO_MENSAJE = 1000;
 const MENSAJES_POR_MINUTO = 5;
@@ -33,19 +33,9 @@ try {
         if ($texto === '' || mb_strlen($texto) > LARGO_MENSAJE) {
             responder_json(['ok' => false, 'error' => 'Escribe un mensaje de hasta ' . LARGO_MENSAJE . ' caracteres.'], 400);
         }
-        // Comandos del bot de Telegram: se responden aquí mismo y no se envían a soporte
+        // Comandos del bot (/estado, /reinicios, /alertas, /resumen...): se responden al instante
         if ($texto[0] === '/') {
-            $comando = strtolower(strtok($texto, " \n"));
-            if ($comando === '/estado') {
-                $respuesta = texto_estado($bd, $uid);
-            } elseif ($comando === '/resumen') {
-                $respuesta = texto_resumen($bd, $uid) ?? 'Todavía no tienes equipos en tus hogares.';
-            } else {
-                $respuesta = "Comandos:\n/estado - estado actual de tus detectores\n"
-                    . "/resumen - resumen de hoy (alertas, temperatura, humedad)\n/ayuda - esta lista\n\n"
-                    . 'Cualquier otro mensaje le llega al equipo de soporte.';
-            }
-            // Los textos vienen en HTML para Telegram (<b>, &lt;...): aquí se muestran como texto plano
+            $respuesta = responder_consulta_asistente($bd, $uid, $texto, 'web');
             responder_json(['ok' => true, 'comando' => $texto, 'respuesta' => html_entity_decode(strip_tags($respuesta), ENT_QUOTES, 'UTF-8')]);
         }
         $recientes = consultar_fila(

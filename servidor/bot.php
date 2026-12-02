@@ -20,6 +20,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/avisos.php';
+require_once __DIR__ . '/asistente.php';
 
 const MINUTOS_TOKEN = 30;           // vigencia del enlace de conexión
 const MAX_INTENTOS_ENVIO = 3;
@@ -35,11 +36,7 @@ function registro($texto)
 
 function texto_ayuda()
 {
-    return "Comandos:\n"
-        . "/estado - estado actual de tus detectores\n"
-        . "/resumen - resumen de hoy (alertas, temperatura, humedad)\n"
-        . "/desconectar - dejar de recibir avisos aquí\n"
-        . "/ayuda - esta lista";
+    return texto_ayuda_comandos();
 }
 
 function procesar_mensaje($bd, $mensaje)
@@ -100,16 +97,12 @@ function procesar_mensaje($bd, $mensaje)
     }
     $uid = (int) $cuenta['id'];
 
-    if ($comando === '/estado') {
-        enviar_telegram($chat_id, texto_estado($bd, $uid));
-    } elseif ($comando === '/resumen') {
-        enviar_telegram($chat_id, texto_resumen($bd, $uid) ?? 'Todavía no tienes equipos en tus hogares.');
-    } elseif ($comando === '/desconectar') {
+    if ($comando === '/desconectar') {
         consultar($bd, 'UPDATE usuarios SET telegram_chat_id = NULL WHERE id = ?', 'i', [$uid]);
         registro("cuenta $uid desconectó Telegram");
         enviar_telegram($chat_id, 'Listo, ya no recibirás avisos aquí. Puedes volver a conectarte desde Perfil.');
     } else {
-        enviar_telegram($chat_id, texto_ayuda());
+        enviar_telegram($chat_id, responder_consulta_asistente($bd, $uid, $texto, 'telegram'));
     }
 }
 

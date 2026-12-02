@@ -16,7 +16,7 @@ define('DB_NOMBRE', 'alarma_gas');
 define('WEBHOOK_TOKEN', 'CAMBIA_ESTO');
 
 // Ajustes de la plataforma (si faltan, funciones.php usa estos mismos valores)
-define('NOMBRE_SITIO', 'Alarma de Gas');
+define('NOMBRE_SITIO', 'GasSafe');
 define('SEGUNDOS_SIN_DATOS', 10);     // pasado este tiempo el equipo se marca sin conexión
 define('TEMP_ALERTA', 40);            // °C: sobre este valor el dashboard avisa calor alto (el DHT11 mide hasta 50 °C)
 define('REGISTRO_ABIERTO', true);     // false: solo el administrador crea cuentas
@@ -37,3 +37,12 @@ define('ZONA_HORARIA', 'America/Santiago');  // hora de Chile en las fechas que 
 // define('TWILIO_VOZ', 'Polly.Mia');                           // voz en español para <Say>
 // define('TWILIO_IDIOMA', 'es-MX');                            // idioma para <Say>
 // define('TWILIO_API', 'https://api.twilio.com/2010-04-01');
+
+// Inicio de sesión con Google (Google Cloud Console > APIs & Services > Credentials > OAuth 2.0 Client ID)
+// URI de redirección autorizada: https://tu-dominio.duckdns.org/google_auth.php (o http://localhost:8080/google_auth.php)
+// define('GOOGLE_CLIENT_ID', '1234567890-abc.apps.googleusercontent.com');
+// define('GOOGLE_CLIENT_SECRET', 'GOCSPX-...');
+
+// Automatización e integración con n8n (complemento entre el asistente web y el bot de Telegram)
+// define('N8N_WEBHOOK_URL', 'https://tu-n8n.ejemplo.com/webhook/gassafe-asistente');
+// define('N8N_API_TOKEN', 'clave_secreta_para_n8n');

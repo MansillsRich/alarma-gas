@@ -41,12 +41,103 @@ function cabeceras_seguridad()
     }
 }
 
-// ---------- Usuario conectado ----------
+// ---------- Usuario conectado y cookie persistente ("Recordarme") ----------
+
+const COOKIE_RECORDAR = 'alarma_recordar';
+const DIAS_RECORDAR = 30;
+
+function fijar_cookie_recordar($valor, $expira)
+{
+    setcookie(COOKIE_RECORDAR, $valor, [
+        'expires'  => $expira,
+        'path'     => '/',
+        'secure'   => hay_https(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function borrar_cookie_recordar()
+{
+    fijar_cookie_recordar('', time() - 3600);
+    unset($_COOKIE[COOKIE_RECORDAR]);
+}
+
+// Guarda un token dividido (selector:validador) por 30 días. En la base de datos
+// solo se almacena el SHA-256 del validador, nunca el valor en claro.
+function recordar_sesion($bd, $usuario_id)
+{
+    $selector = bin2hex(random_bytes(12));
+    $validador = bin2hex(random_bytes(32));
+    $expira = time() + (DIAS_RECORDAR * 86400);
+
+    consultar($bd, 'DELETE FROM sesiones_recordadas WHERE expira_en <= NOW()');
+    consultar(
+        $bd,
+        'INSERT INTO sesiones_recordadas (usuario_id, selector, validador_hash, expira_en)
+         VALUES (?, ?, ?, FROM_UNIXTIME(?))',
+        'issi',
+        [(int) $usuario_id, $selector, hash('sha256', $validador), $expira]
+    );
+    fijar_cookie_recordar($selector . ':' . $validador, $expira);
+}
+
+function restaurar_sesion_recordada()
+{
+    $cookie = (string) ($_COOKIE[COOKIE_RECORDAR] ?? '');
+    if ($cookie === '' || !str_contains($cookie, ':')) {
+        return null;
+    }
+    [$selector, $validador] = explode(':', $cookie, 2);
+    if (preg_match('/^[0-9a-f]{24}$/', $selector) !== 1 || preg_match('/^[0-9a-f]{64}$/', $validador) !== 1) {
+        borrar_cookie_recordar();
+        return null;
+    }
+
+    try {
+        $bd = conectar_bd();
+        $fila = consultar_fila(
+            $bd,
+            'SELECT s.id AS sesion_id, s.validador_hash, u.id, u.email, u.nombre, u.es_admin
+             FROM sesiones_recordadas s JOIN usuarios u ON u.id = s.usuario_id
+             WHERE s.selector = ? AND s.expira_en > NOW()',
+            's',
+            [$selector]
+        );
+        if (!$fila || !hash_equals($fila['validador_hash'], hash('sha256', $validador))) {
+            if ($fila) {
+                consultar($bd, 'DELETE FROM sesiones_recordadas WHERE id = ?', 'i', [$fila['sesion_id']]);
+            }
+            borrar_cookie_recordar();
+            return null;
+        }
+
+        // Rota el validador en cada restauración para evitar reutilización de cookies robadas
+        $nuevo_validador = bin2hex(random_bytes(32));
+        $expira = time() + (DIAS_RECORDAR * 86400);
+        consultar(
+            $bd,
+            'UPDATE sesiones_recordadas SET validador_hash = ?, expira_en = FROM_UNIXTIME(?) WHERE id = ?',
+            'sii',
+            [hash('sha256', $nuevo_validador), $expira, $fila['sesion_id']]
+        );
+        consultar($bd, 'UPDATE usuarios SET ultimo_acceso = NOW() WHERE id = ?', 'i', [$fila['id']]);
+        fijar_cookie_recordar($selector . ':' . $nuevo_validador, $expira);
+
+        abrir_sesion($fila);
+        return $_SESSION['usuario'];
+    } catch (Throwable $error) {
+        return null;
+    }
+}
 
 function usuario_actual()
 {
     iniciar_sesion();
-    return $_SESSION['usuario'] ?? null;
+    if (isset($_SESSION['usuario'])) {
+        return $_SESSION['usuario'];
+    }
+    return restaurar_sesion_recordada();
 }
 
 function exigir_sesion()
@@ -85,6 +176,18 @@ function abrir_sesion($fila)
 function cerrar_sesion()
 {
     iniciar_sesion();
+    $cookie = (string) ($_COOKIE[COOKIE_RECORDAR] ?? '');
+    if ($cookie !== '' && str_contains($cookie, ':')) {
+        [$selector] = explode(':', $cookie, 2);
+        if (preg_match('/^[0-9a-f]{24}$/', $selector) === 1) {
+            try {
+                $bd = conectar_bd();
+                consultar($bd, 'DELETE FROM sesiones_recordadas WHERE selector = ?', 's', [$selector]);
+            } catch (Throwable $error) {
+            }
+        }
+    }
+    borrar_cookie_recordar();
     $_SESSION = [];
     $parametros = session_get_cookie_params();
     setcookie(session_name(), '', [

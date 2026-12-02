@@ -1,5 +1,5 @@
 // =====================================================================
-//  panel.js - Actualiza el estado de cada equipo en "Mis hogares" cada 5 s
+//  panel.js - Actualiza el estado visual de cada equipo en "Mis hogares" cada 5 s
 // =====================================================================
 (function () {
     'use strict';
@@ -8,14 +8,19 @@
     var entero = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 });
     var decimal = new Intl.NumberFormat('es-CL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-    function textoLectura(equipo) {
+    function resumenAire(equipo) {
         if (equipo.ts === null) {
-            return 'Esperando la primera lectura';
+            return 'Sin lecturas aún';
         }
-        var partes = ['Gas ' + entero.format(equipo.gas)];
-        if (equipo.temperatura !== null) { partes.push(decimal.format(equipo.temperatura) + ' °C'); }
-        if (equipo.humedad !== null) { partes.push(entero.format(equipo.humedad) + ' %'); }
-        return partes.join(' · ');
+        var gas = Number(equipo.gas || 0);
+        var umbral = Math.max(1, Number(equipo.umbral || 700));
+        if (equipo.estado === 'peligro' || gas >= umbral) {
+            return '¡Gas sobre límite!';
+        }
+        if (gas >= Math.round(umbral * 0.65)) {
+            return 'Aire en precaución';
+        }
+        return 'Aire limpio';
     }
 
     function actualizar() {
@@ -35,14 +40,28 @@
                         var enlace = document.querySelector('[data-equipo="' + equipo.id + '"]');
                         if (!enlace) { return; }
                         enlace.dataset.estado = equipo.estado;
-                        enlace.querySelector('.equipo-estado-texto').textContent = equipo.estado_texto;
-                        enlace.querySelector('.equipo-lectura').textContent = textoLectura(equipo);
+                        var txtEstado = enlace.querySelector('.equipo-estado-texto');
+                        if (txtEstado) { txtEstado.textContent = equipo.estado_texto; }
+
+                        var txtAire = enlace.querySelector('.equipo-aire-texto');
+                        if (txtAire) { txtAire.textContent = resumenAire(equipo); }
+
+                        var txtTemp = enlace.querySelector('.equipo-temp-texto');
+                        if (txtTemp) {
+                            txtTemp.textContent = equipo.temperatura !== null ? (decimal.format(equipo.temperatura) + ' °C') : '– °C';
+                        }
+
+                        var txtHum = enlace.querySelector('.equipo-hum-texto');
+                        if (txtHum) {
+                            txtHum.textContent = equipo.humedad !== null ? (entero.format(equipo.humedad) + ' %') : '– %';
+                        }
+
                         if (equipo.estado === 'peligro') { hayPeligro = true; }
                     });
                 });
                 document.title = (hayPeligro ? 'PELIGRO - ' : '') + document.title.replace(/^PELIGRO - /, '');
             })
-            .catch(function () { /* sin red: se reintenta en el próximo ciclo */ })
+            .catch(function () {})
             .finally(function () { setTimeout(actualizar, INTERVALO_MS); });
     }
 

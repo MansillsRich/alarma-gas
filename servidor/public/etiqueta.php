@@ -53,8 +53,8 @@ encabezado('Etiquetas QR', $usuario, 'admin', 'pagina-etiqueta');
 ?>
     <article class="etiqueta">
         <div class="etiqueta-marca">
-            <svg class="marca-icono" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24a11 11 0 1 1 22 0"/><path d="M16 24 22 13"/></svg>
-            <?= e(NOMBRE_SITIO) ?>
+            <img class="etiqueta-logo" src="img/icono-claro.png" alt="" width="26" height="26">
+            <span><strong>Gas</strong><span class="etiqueta-safe">Safe</span></span>
         </div>
         <div class="etiqueta-cuerpo">
             <div class="qr" data-qr="<?= e($enlace) ?>" data-qr-titulo="Código QR de activación"></div>

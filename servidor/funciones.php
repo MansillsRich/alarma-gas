@@ -15,7 +15,7 @@ if (!defined('OMITIR_CONFIG')) {
 
 // Valores por defecto para un config.php creado con una versión anterior
 if (!defined('NOMBRE_SITIO')) {
-    define('NOMBRE_SITIO', 'Alarma de Gas');
+    define('NOMBRE_SITIO', 'GasSafe');
 }
 if (!defined('SEGUNDOS_SIN_DATOS')) {
     define('SEGUNDOS_SIN_DATOS', 10);
@@ -76,6 +76,18 @@ if (!defined('MINUTOS_DESCONEXION')) {
 }
 if (!defined('SOPORTE_CHAT_ID')) {
     define('SOPORTE_CHAT_ID', 0);        // chat de Telegram que atiende el soporte en vivo (0 = apagado)
+}
+if (!defined('GOOGLE_CLIENT_ID')) {
+    define('GOOGLE_CLIENT_ID', '');      // OAuth 2.0 Client ID de Google Cloud Console
+}
+if (!defined('GOOGLE_CLIENT_SECRET')) {
+    define('GOOGLE_CLIENT_SECRET', '');  // OAuth 2.0 Client Secret de Google Cloud Console
+}
+if (!defined('N8N_WEBHOOK_URL')) {
+    define('N8N_WEBHOOK_URL', '');       // URL opcional del Webhook de n8n para consultas inteligentes
+}
+if (!defined('N8N_API_TOKEN')) {
+    define('N8N_API_TOKEN', '');         // Token para que n8n consulte n8n_api.php (si está vacío usa WEBHOOK_TOKEN)
 }
 
 // Dirección pública del sitio para enlaces que salen de la plataforma (Telegram, etiquetas QR):
@@ -160,7 +172,7 @@ function redirigir($ruta)
 function es_local()
 {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-    return $ip === '127.0.0.1' || $ip === '::1';
+    return $ip === '127.0.0.1' || $ip === '::1' || $ip === '::ffff:127.0.0.1';
 }
 
 function dispositivo_valido($id)

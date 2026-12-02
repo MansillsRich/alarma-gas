@@ -1,0 +1,81 @@
+{
+  "name": "GasSafe — Asistente Web y Bot de Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gassafe-asistente",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b1a91f10-0001-4a00-9000-000000000001",
+      "name": "Webhook desde GasSafe",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GASSAFE_URL || 'https://gassafe.duckdns.org' }}/n8n_api.php",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $env.GASSAFE_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"accion\": \"eventos\",\n  \"tipo\": \"reinicio\",\n  \"limite\": 5,\n  \"usuario_id\": {{ $json.body.usuario.id }}\n}",
+        "options": {}
+      },
+      "id": "b1a91f10-0002-4a00-9000-000000000002",
+      "name": "Consultar últimos 5 reinicios en GasSafe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"ok\": true,\n  \"respuesta\": {{ JSON.stringify($json.texto_html) }}\n}",
+        "options": {}
+      },
+      "id": "b1a91f10-0003-4a00-9000-000000000003",
+      "name": "Responder a GasSafe y Telegram",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [780, 300]
+    }
+  ],
+  "connections": {
+    "Webhook desde GasSafe": {
+      "main": [
+        [
+          {
+            "node": "Consultar últimos 5 reinicios en GasSafe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar últimos 5 reinicios en GasSafe": {
+      "main": [
+        [
+          {
+            "node": "Responder a GasSafe y Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

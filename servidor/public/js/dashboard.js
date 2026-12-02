@@ -1,13 +1,14 @@
 // =====================================================================
-//  dashboard.js - Consulta api.php cada 2 s y actualiza la página.
-//  Sin frameworks: JavaScript del navegador + Chart.js para los gráficos.
+//  dashboard.js - Consulta api.php cada 2 s y actualiza el panel visual
+//  (medidor de aguja en lenguaje claro, tarjetas de clima y gráficos con área).
 // =====================================================================
 (function () {
     'use strict';
 
-    var INTERVALO_MS = 2000;          // cada cuánto se consulta el estado (la ficha pide < 5 s)
-    var CADA_CUANTO_SERIE = 5;        // la serie de los gráficos se pide 1 de cada 5 consultas (10 s)
+    var INTERVALO_MS = 2000;
+    var CADA_CUANTO_SERIE = 5;
     var tablero = document.getElementById('tablero');
+    if (!tablero) { return; }
     var DISPOSITIVO = tablero.dataset.dispositivo;
     var TEMP_ALERTA = Number(tablero.dataset.tempAlerta) || 40;
 
@@ -28,9 +29,9 @@
     function $(id) { return document.getElementById(id); }
 
     // ------------------------------------------------------------------
-    //  Medidor de aguja (SVG)
+    //  Medidor de aguja (SVG) con etiquetas amigables
     // ------------------------------------------------------------------
-    var MEDIDOR = { cx: 120, cy: 118, r: 92, inicio: -120, fin: 120, maximo: 4095 };
+    var MEDIDOR = { cx: 125, cy: 118, r: 90, inicio: -120, fin: 120, maximo: 4095 };
 
     function puntoPolar(grados, radio) {
         var rad = grados * Math.PI / 180;
@@ -50,13 +51,21 @@
         return MEDIDOR.inicio + (v / MEDIDOR.maximo) * (MEDIDOR.fin - MEDIDOR.inicio);
     }
 
-    function dibujarMarcasMedidor() {
+    function dibujarMarcasMedidor(umbral) {
         var grupo = $('medidor-marcas');
+        while (grupo.firstChild) { grupo.removeChild(grupo.firstChild); }
         var ns = 'http://www.w3.org/2000/svg';
-        [0, 1000, 2000, 3000, 4000].forEach(function (valor) {
-            var angulo = anguloDe(valor);
-            var exterior = puntoPolar(angulo, MEDIDOR.r + 9);
-            var interior = puntoPolar(angulo, MEDIDOR.r + 4);
+
+        var etiquetas = [
+            { valor: 0, texto: 'Limpio' },
+            { valor: umbral, texto: 'Alerta' },
+            { valor: MEDIDOR.maximo, texto: 'Máx.' }
+        ];
+
+        etiquetas.forEach(function (item) {
+            var angulo = anguloDe(item.valor);
+            var exterior = puntoPolar(angulo, MEDIDOR.r + 10);
+            var interior = puntoPolar(angulo, MEDIDOR.r + 3);
             var marca = document.createElementNS(ns, 'line');
             marca.setAttribute('x1', exterior[0]);
             marca.setAttribute('y1', exterior[1]);
@@ -65,28 +74,34 @@
             marca.setAttribute('class', 'medidor-marca');
             grupo.appendChild(marca);
 
-            // La etiqueta va por fuera del arco y se alinea hacia afuera para no tocarlo
-            var pos = puntoPolar(angulo, MEDIDOR.r + 13);
+            var pos = puntoPolar(angulo, MEDIDOR.r + 16);
             var seno = Math.sin(angulo * Math.PI / 180);
             var coseno = Math.cos(angulo * Math.PI / 180);
-            var ancla = seno < -0.3 ? 'end' : (seno > 0.3 ? 'start' : 'middle');
+            var ancla = seno < -0.25 ? 'end' : (seno > 0.25 ? 'start' : 'middle');
             var texto = document.createElementNS(ns, 'text');
             texto.setAttribute('x', pos[0]);
-            texto.setAttribute('y', pos[1] + 4 - 7 * coseno);
+            texto.setAttribute('y', pos[1] + 4 - 6 * coseno);
             texto.setAttribute('text-anchor', ancla);
             texto.setAttribute('class', 'medidor-etiqueta');
-            texto.textContent = formatoEntero.format(valor);
+            texto.textContent = item.texto;
             grupo.appendChild(texto);
         });
         $('medidor-pista').setAttribute('d', caminoArco(MEDIDOR.inicio, MEDIDOR.fin, MEDIDOR.r));
     }
 
-    function actualizarMedidor(gas, umbral) {
+    var ultimoUmbralMarcas = null;
+
+    function actualizarMedidor(gas, umbral, alarmaActiva) {
+        if (ultimoUmbralMarcas !== umbral) {
+            ultimoUmbralMarcas = umbral;
+            dibujarMarcasMedidor(umbral);
+        }
+
         var anguloUmbral = anguloDe(umbral);
         $('medidor-zona').setAttribute('d', caminoArco(anguloUmbral, MEDIDOR.fin, MEDIDOR.r));
 
-        var a = puntoPolar(anguloUmbral, MEDIDOR.r + 10);
-        var b = puntoPolar(anguloUmbral, MEDIDOR.r - 10);
+        var a = puntoPolar(anguloUmbral, MEDIDOR.r + 11);
+        var b = puntoPolar(anguloUmbral, MEDIDOR.r - 11);
         var linea = $('medidor-umbral');
         linea.setAttribute('x1', a[0]);
         linea.setAttribute('y1', a[1]);
@@ -94,31 +109,94 @@
         linea.setAttribute('y2', b[1]);
 
         var arco = $('medidor-arco');
-        if (gas === null || gas < 1) {
+        var figMedidor = document.querySelector('.medidor');
+        if (gas === null) {
+            arco.setAttribute('d', '');
+            $('medidor-aguja').style.transform = 'rotate(' + MEDIDOR.inicio + 'deg)';
+            $('medidor-valor').textContent = '–';
+            $('medidor-unidad').textContent = 'sin datos aún';
+            figMedidor.dataset.alerta = 'no';
+            figMedidor.dataset.nivel = 'normal';
+            $('medidor-detalle').textContent = 'Esperando la primera lectura del detector.';
+            $('medidor-titulo').textContent = 'Estado del aire sin datos';
+            return;
+        }
+
+        if (gas < 1) {
             arco.setAttribute('d', '');
         } else {
             arco.setAttribute('d', caminoArco(MEDIDOR.inicio, anguloDe(gas), MEDIDOR.r));
         }
-        $('medidor-aguja').style.transform = 'rotate(' + anguloDe(gas || 0) + 'deg)';
-        $('medidor-valor').textContent = gas === null ? '–' : formatoEntero.format(gas);
-        document.querySelector('.medidor').dataset.alerta = (gas !== null && gas >= umbral) ? 'si' : 'no';
-        $('medidor-nota').textContent = 'Lectura del sensor MQ-2 (0 a 4.095). Alerta desde ' + formatoEntero.format(umbral) + '.';
-        $('medidor-titulo').textContent = gas === null
-            ? 'Nivel de gas sin datos'
-            : 'Nivel de gas ' + formatoEntero.format(gas) + ' de 4.095, umbral ' + formatoEntero.format(umbral);
+        $('medidor-aguja').style.transform = 'rotate(' + anguloDe(gas) + 'deg)';
+
+        var enPeligro = Boolean(alarmaActiva) || gas >= umbral;
+        var enPrecaucion = !enPeligro && gas >= Math.round(umbral * 0.65);
+
+        if (enPeligro) {
+            $('medidor-valor').textContent = '¡PELIGRO!';
+            $('medidor-unidad').textContent = 'Nivel ' + formatoEntero.format(gas) + ' · Límite ' + formatoEntero.format(umbral);
+            figMedidor.dataset.alerta = 'si';
+            figMedidor.dataset.nivel = 'peligro';
+            $('medidor-detalle').textContent = '¡Se detectó gas sobre el límite seguro (' + formatoEntero.format(gas) + ' de ' + formatoEntero.format(umbral) + ')! Ventila de inmediato.';
+        } else if (enPrecaucion) {
+            $('medidor-valor').textContent = 'ATENCIÓN';
+            $('medidor-unidad').textContent = 'Nivel ' + formatoEntero.format(gas) + ' · Límite ' + formatoEntero.format(umbral);
+            figMedidor.dataset.alerta = 'no';
+            figMedidor.dataset.nivel = 'atencion';
+            $('medidor-detalle').textContent = 'El aire subió ligeramente (' + formatoEntero.format(gas) + '), aún bajo el límite de alerta (' + formatoEntero.format(umbral) + ').';
+        } else {
+            $('medidor-valor').textContent = 'SEGURO';
+            $('medidor-unidad').textContent = 'Aire limpio (' + formatoEntero.format(gas) + ' / ' + formatoEntero.format(umbral) + ')';
+            figMedidor.dataset.alerta = 'no';
+            figMedidor.dataset.nivel = 'normal';
+            $('medidor-detalle').textContent = 'El aire está limpio y lejos del nivel de alerta (' + formatoEntero.format(umbral) + ').';
+        }
+
+        $('medidor-titulo').textContent = 'Estado del aire: ' + $('medidor-valor').textContent + ' (' + formatoEntero.format(gas) + ', alerta en ' + formatoEntero.format(umbral) + ')';
     }
 
     // ------------------------------------------------------------------
-    //  Utilidades de texto
+    //  Utilidades legibles para todas las edades
     // ------------------------------------------------------------------
     function haceCuanto(segundos) {
-        if (segundos < 5) { return 'recién'; }
-        if (segundos < 60) { return 'hace ' + segundos + ' s'; }
+        if (segundos < 5) { return 'En vivo'; }
+        if (segundos < 60) { return 'Hace ' + segundos + ' s'; }
         var min = Math.floor(segundos / 60);
-        if (min < 60) { return 'hace ' + min + ' min'; }
+        if (min < 60) { return 'Hace ' + min + ' min'; }
         var horas = Math.floor(min / 60);
-        if (horas < 48) { return 'hace ' + horas + ' h'; }
-        return 'hace ' + Math.floor(horas / 24) + ' días';
+        if (horas < 48) { return 'Hace ' + horas + ' h'; }
+        return 'Hace ' + Math.floor(horas / 24) + ' días';
+    }
+
+    function clasificarTemperatura(temp) {
+        if (temp === null || temp === undefined) {
+            return { etiqueta: 'Sin dato', clase: '', nota: 'Sensor sin lectura', pct: 0 };
+        }
+        var pct = Math.max(6, Math.min(100, Math.round((temp / 45) * 100)));
+        if (temp >= TEMP_ALERTA) {
+            return { etiqueta: '¡Calor alto!', clase: 'insignia-fallida', nota: 'Superó los ' + TEMP_ALERTA + ' °C recomendados', pct: pct };
+        }
+        if (temp >= 27) {
+            return { etiqueta: 'Cálido', clase: 'insignia-aviso', nota: 'Ambiente caluroso en la habitación', pct: pct };
+        }
+        if (temp >= 17) {
+            return { etiqueta: 'Agradable', clase: 'insignia-ok', nota: 'Temperatura cómoda para el hogar', pct: pct };
+        }
+        return { etiqueta: 'Fresco', clase: 'insignia-pendiente', nota: 'Ambiente frío o fresco', pct: pct };
+    }
+
+    function clasificarHumedad(hum) {
+        if (hum === null || hum === undefined) {
+            return { etiqueta: 'Sin dato', clase: '', nota: 'Sensor sin lectura', pct: 0 };
+        }
+        var pct = Math.max(5, Math.min(100, Math.round(hum)));
+        if (hum > 68) {
+            return { etiqueta: 'Húmedo', clase: 'insignia-pendiente', nota: 'Conviene ventilar un poco el ambiente', pct: pct };
+        }
+        if (hum >= 35) {
+            return { etiqueta: 'Ideal', clase: 'insignia-ok', nota: 'Nivel cómodo y saludable (35 % – 68 %)', pct: pct };
+        }
+        return { etiqueta: 'Seco', clase: 'insignia-aviso', nota: 'Aire más seco de lo habitual', pct: pct };
     }
 
     function horaEvento(ts) {
@@ -141,52 +219,45 @@
         return svg;
     }
 
-    function ponerContenido(elemento, nodos) {
-        while (elemento.firstChild) { elemento.removeChild(elemento.firstChild); }
-        nodos.forEach(function (nodo) {
-            elemento.appendChild(typeof nodo === 'string' ? document.createTextNode(nodo) : nodo);
-        });
-    }
-
     // ------------------------------------------------------------------
-    //  Banda de estado
+    //  Banda principal de estado
     // ------------------------------------------------------------------
     function decidirEstado(datos) {
         if (!datos) {
-            return ['error', 'i-sin-senal', 'No se pudo contactar al servidor',
-                'Revisa tu conexión a internet. La página reintenta sola cada 2 segundos.'];
+            return ['error', 'i-sin-senal', 'No pudimos conectar con el servidor',
+                'Revisa tu conexión a internet. Seguiremos intentando cada 2 segundos.'];
         }
         var u = datos.ultima;
         if (!u) {
             return ['sin-datos', 'i-reloj', 'Esperando la primera lectura',
-                'Enciende el equipo y verifica que esté conectado al WiFi. Los datos aparecerán aquí apenas lleguen.'];
+                'Asegúrate de que el detector esté enchufado y con WiFi. Los valores aparecerán solos.'];
         }
         if (!datos.en_linea) {
-            var antes = u.alarma ? ' En ese momento había gas sobre el umbral.' : '';
-            return ['sin-conexion', 'i-sin-senal', 'Sin conexión con el equipo',
-                'La última lectura llegó ' + haceCuanto(datos.ahora - u.ts) + '.' + antes +
-                ' Revisa que el equipo tenga corriente y WiFi.'];
+            var antes = u.alarma ? ' Atención: antes de desconectarse había alerta de gas.' : '';
+            return ['sin-conexion', 'i-sin-senal', 'Detector sin conexión',
+                'El último reporte llegó ' + haceCuanto(datos.ahora - u.ts).toLowerCase() + '.' + antes +
+                ' Verifica que esté enchufado y con internet en casa.'];
         }
         if (u.alarma) {
-            return ['peligro', 'i-peligro', 'PELIGRO: gas detectado',
-                'Abre puertas y ventanas, no enciendas luces ni fuego y cierra la llave del gas si es seguro hacerlo. Sal de la casa y llama a Bomberos (132) desde afuera.'];
+            return ['peligro', 'i-peligro', '¡PELIGRO: Fuga de gas detectada!',
+                'Abre puertas y ventanas, no toques interruptores ni encendedores y cierra el paso del gas si es seguro. Sal al exterior y llama a Bomberos (132).'];
         }
         if (u.calentando) {
-            return ['calentando', 'i-reloj', 'Sensor de gas calentando',
-                'Las lecturas de gas se estabilizan durante los primeros minutos después de encender el equipo.'];
+            return ['calentando', 'i-reloj', 'Preparando el sensor de gas',
+                'El detector acaba de encenderse y está calibrando el aire (toma cerca de 1 a 2 minutos).'];
         }
         if (u.temperatura !== null && u.temperatura >= TEMP_ALERTA) {
-            return ['calor', 'i-calor', 'Temperatura alta',
-                'Se registran ' + formatoDecimal.format(u.temperatura) + ' °C. El nivel de gas es normal.'];
+            return ['calor', 'i-calor', 'Temperatura alta en la habitación',
+                'Se registran ' + formatoDecimal.format(u.temperatura) + ' °C, aunque el aire está libre de gas.'];
         }
-        return ['normal', 'i-ok', 'Todo normal',
-            'El nivel de gas está bajo el umbral de alerta.'];
+        return ['normal', 'i-ok', 'Todo seguro en casa',
+            'El aire está limpio y los niveles de gas están bajo control.'];
     }
 
     function actualizarEstado(datos) {
         var e = decidirEstado(datos);
         var clave = e.join('|');
-        if (clave === ultimoEstadoMostrado) { return; }   // evita repetir el anuncio a lectores de pantalla
+        if (clave === ultimoEstadoMostrado) { return; }
         ultimoEstadoMostrado = clave;
 
         $('estado').dataset.estado = e[0];
@@ -202,48 +273,110 @@
         var texto = $('conexion-texto');
         if (!datos) {
             caja.dataset.estado = 'sin-conexion';
-            texto.textContent = 'Servidor no disponible';
+            texto.textContent = 'Sin red';
         } else if (!datos.ultima) {
             caja.dataset.estado = 'cargando';
-            texto.textContent = 'Sin lecturas todavía';
+            texto.textContent = 'Esperando equipo';
         } else if (datos.en_linea) {
             caja.dataset.estado = 'en-linea';
-            texto.textContent = 'Equipo en línea';
+            texto.textContent = 'En línea';
         } else {
             caja.dataset.estado = 'sin-conexion';
-            texto.textContent = 'Equipo sin conexión';
+            texto.textContent = 'Sin conexión';
         }
     }
 
     // ------------------------------------------------------------------
-    //  Lecturas actuales
+    //  Animación fluida de números y pulso visual al cambiar lecturas
     // ------------------------------------------------------------------
-    function textoSenal(rssi) {
-        if (rssi === null || rssi === undefined) { return 'Sin dato'; }
-        var calidad = rssi >= -60 ? 'buena' : (rssi >= -75 ? 'regular' : 'débil');
-        return calidad.charAt(0).toUpperCase() + calidad.slice(1) + ' (' + rssi + ' dBm)';
+    var valoresPrevios = { temp: null, hum: null, gas: null };
+    var animacionesActivas = {};
+    var reducirMov = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function animarNumeroElemento(id, nuevoValor, sufijo, decimales) {
+        var el = $(id);
+        if (!el) { return; }
+        if (nuevoValor === null || nuevoValor === undefined || isNaN(nuevoValor)) {
+            el.textContent = '–';
+            valoresPrevios[id] = null;
+            return;
+        }
+        var formateador = decimales ? formatoDecimal : formatoEntero;
+        var anterior = valoresPrevios[id];
+        valoresPrevios[id] = nuevoValor;
+
+        if (reducirMov || anterior === null || anterior === undefined || Math.abs(nuevoValor - anterior) < 0.05) {
+            el.textContent = formateador.format(nuevoValor) + sufijo;
+            return;
+        }
+
+        // Destello suave para indicar dato nuevo
+        el.classList.remove('valor-actualizado');
+        void el.offsetWidth;
+        el.classList.add('valor-actualizado');
+
+        if (animacionesActivas[id]) {
+            cancelAnimationFrame(animacionesActivas[id]);
+        }
+        var inicioTs = performance.now();
+        var duracion = 380;
+        function paso(ahora) {
+            var t = Math.min(1, (ahora - inicioTs) / duracion);
+            var suave = 1 - Math.pow(1 - t, 3);
+            var actual = anterior + (nuevoValor - anterior) * suave;
+            el.textContent = formateador.format(actual) + sufijo;
+            if (t < 1) {
+                animacionesActivas[id] = requestAnimationFrame(paso);
+            } else {
+                el.textContent = formateador.format(nuevoValor) + sufijo;
+                delete animacionesActivas[id];
+            }
+        }
+        animacionesActivas[id] = requestAnimationFrame(paso);
     }
 
+    // ------------------------------------------------------------------
+    //  Tarjetas visuales de lecturas
+    // ------------------------------------------------------------------
     function actualizarLecturas(datos) {
         var u = datos.ultima;
         if (!u) {
-            actualizarMedidor(null, umbralActual);
+            actualizarMedidor(null, umbralActual, false);
             return;
         }
         umbralActual = u.umbral;
-        actualizarMedidor(u.gas, u.umbral);
+        actualizarMedidor(u.gas, u.umbral, u.alarma);
 
-        if (u.temperatura === null) {
-            ponerContenido($('temperatura'), ['Sin dato']);
-        } else if (u.temperatura >= TEMP_ALERTA) {
-            ponerContenido($('temperatura'), [icono('i-calor', 'icono-serio'), formatoDecimal.format(u.temperatura) + ' °C']);
-        } else {
-            ponerContenido($('temperatura'), [formatoDecimal.format(u.temperatura) + ' °C']);
-        }
+        // Temperatura
+        var infoTemp = clasificarTemperatura(u.temperatura);
+        animarNumeroElemento('temperatura', u.temperatura, ' °C', true);
+        var badgeTemp = $('temperatura-estado');
+        badgeTemp.textContent = infoTemp.etiqueta;
+        badgeTemp.className = 'insignia ' + infoTemp.clase;
+        $('temperatura-barra').style.width = infoTemp.pct + '%';
+        $('temperatura-nota').textContent = infoTemp.nota;
+        $('tarjeta-temperatura').dataset.alerta = (u.temperatura !== null && u.temperatura >= TEMP_ALERTA) ? 'si' : 'no';
 
-        $('humedad').textContent = u.humedad === null ? 'Sin dato' : formatoEntero.format(u.humedad) + ' %';
+        // Humedad
+        var infoHum = clasificarHumedad(u.humedad);
+        animarNumeroElemento('humedad', u.humedad, ' %', false);
+        var badgeHum = $('humedad-estado');
+        badgeHum.textContent = infoHum.etiqueta;
+        badgeHum.className = 'insignia ' + infoHum.clase;
+        $('humedad-barra').style.width = infoHum.pct + '%';
+        $('humedad-nota').textContent = infoHum.nota;
+
+        // Última lectura y señal WiFi amigable
         $('ultima-lectura').textContent = haceCuanto(Math.max(0, datos.ahora - u.ts));
-        $('senal').textContent = textoSenal(u.rssi);
+        if (u.rssi === null || u.rssi === undefined) {
+            $('senal').textContent = 'Conectado';
+        } else if (u.rssi >= -62) {
+            $('senal').textContent = 'Buena';
+        } else if (u.rssi >= -76) {
+            $('senal').textContent = 'Regular';
+        } else {
+            $('senal').textContent = 'Débil';
+        }
     }
 
     function actualizarEventos(eventos) {
@@ -276,29 +409,68 @@
         while (cuerpo.firstChild) { cuerpo.removeChild(cuerpo.firstChild); }
         filas.forEach(function (f) {
             var tr = document.createElement('tr');
-            [
-                formatoHora.format(new Date(f.ts * 1000)),
-                formatoEntero.format(f.gas),
-                f.temperatura === null ? 'Sin dato' : formatoDecimal.format(f.temperatura) + ' °C',
-                f.humedad === null ? 'Sin dato' : formatoEntero.format(f.humedad) + ' %',
-                f.alarma ? 'Gas detectado' : 'Normal'
-            ].forEach(function (valor) {
-                var td = document.createElement('td');
-                td.textContent = valor;
-                tr.appendChild(td);
-            });
+
+            var tdHora = document.createElement('td');
+            tdHora.textContent = formatoHora.format(new Date(f.ts * 1000));
+            tr.appendChild(tdHora);
+
+            var tdEstado = document.createElement('td');
+            var insignia = document.createElement('span');
+            insignia.className = 'insignia ' + (f.alarma ? 'insignia-fallida' : 'insignia-ok');
+            insignia.textContent = f.alarma ? '¡Gas detectado!' : 'Aire seguro';
+            tdEstado.appendChild(insignia);
+            tr.appendChild(tdEstado);
+
+            var tdTemp = document.createElement('td');
+            tdTemp.textContent = f.temperatura === null ? '–' : formatoDecimal.format(f.temperatura) + ' °C';
+            tr.appendChild(tdTemp);
+
+            var tdHum = document.createElement('td');
+            tdHum.textContent = f.humedad === null ? '–' : formatoEntero.format(f.humedad) + ' %';
+            tr.appendChild(tdHum);
+
+            var tdGas = document.createElement('td');
+            tdGas.textContent = formatoEntero.format(f.gas);
+            tr.appendChild(tdGas);
+
             cuerpo.appendChild(tr);
         });
     }
 
     // ------------------------------------------------------------------
-    //  Gráficos (Chart.js)
+    //  Gráficos visuales e intuitivos (Chart.js con áreas degradadas)
     // ------------------------------------------------------------------
     function color(variable) {
         return getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
     }
 
-    // Línea vertical que sigue al cursor (crosshair)
+    function hexARgba(hex, opacidad) {
+        var limpio = hex.replace('#', '').trim();
+        if (limpio.length === 3) {
+            limpio = limpio[0] + limpio[0] + limpio[1] + limpio[1] + limpio[2] + limpio[2];
+        }
+        if (limpio.length !== 6) {
+            return 'rgba(42, 120, 214, ' + opacidad + ')';
+        }
+        var r = parseInt(limpio.slice(0, 2), 16);
+        var g = parseInt(limpio.slice(2, 4), 16);
+        var b = parseInt(limpio.slice(4, 6), 16);
+        return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + opacidad + ')';
+    }
+
+    function degradadoVertical(contexto, variableColor) {
+        var chart = contexto.chart;
+        var area = chart.chartArea;
+        var base = color(variableColor);
+        if (!area) {
+            return hexARgba(base, 0.18);
+        }
+        var grad = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+        grad.addColorStop(0, hexARgba(base, 0.34));
+        grad.addColorStop(1, hexARgba(base, 0.02));
+        return grad;
+    }
+
     var pluginCruz = {
         id: 'cruz',
         afterDatasetsDraw: function (chart) {
@@ -310,6 +482,7 @@
             ctx.save();
             ctx.strokeStyle = color('--tenue');
             ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
             ctx.beginPath();
             ctx.moveTo(x, area.top);
             ctx.lineTo(x, area.bottom);
@@ -318,7 +491,6 @@
         }
     };
 
-    // Línea horizontal con el umbral de alarma en el gráfico de gas
     var pluginUmbral = {
         id: 'umbral',
         afterDatasetsDraw: function (chart) {
@@ -329,26 +501,29 @@
             var ctx = chart.ctx;
             ctx.save();
             ctx.strokeStyle = color('--critico');
-            ctx.lineWidth = 1.5;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 5]);
             ctx.beginPath();
             ctx.moveTo(area.left, y);
             ctx.lineTo(area.right, y);
             ctx.stroke();
-            // Etiqueta a la izquierda con un borde del color del fondo, para leerse aunque la cruce la línea
-            var etiqueta = 'Umbral ' + formatoEntero.format(umbralActual);
-            ctx.font = '12px ' + color('--fuente');
+            ctx.setLineDash([]);
+
+            var etiqueta = 'Límite seguro (' + formatoEntero.format(umbralActual) + ')';
+            ctx.font = 'bold 12px ' + color('--fuente');
             ctx.textAlign = 'left';
             ctx.lineJoin = 'round';
             ctx.lineWidth = 4;
-            ctx.strokeStyle = color('--papel');
-            ctx.strokeText(etiqueta, area.left + 6, y - 7);
-            ctx.fillStyle = color('--tinta-2');
-            ctx.fillText(etiqueta, area.left + 6, y - 7);
+            ctx.strokeStyle = color('--superficie');
+            ctx.strokeText(etiqueta, area.left + 8, Math.max(area.top + 14, y - 7));
+            ctx.fillStyle = color('--critico-texto');
+            ctx.fillText(etiqueta, area.left + 8, Math.max(area.top + 14, y - 7));
             ctx.restore();
         }
     };
 
-    function opcionesGrafico(etiqueta, unidad, decimales) {
+    function opcionesGrafico(tipo) {
+        var esTemp = tipo === 'temp';
         return {
             responsive: true,
             maintainAspectRatio: false,
@@ -363,16 +538,21 @@
                     titleColor: color('--tinta-2'),
                     bodyColor: color('--tinta'),
                     borderColor: color('--linea'),
-                    borderWidth: 1,
-                    padding: 10,
+                    borderWidth: 1.5,
+                    padding: 12,
+                    cornerRadius: 10,
                     displayColors: false,
                     titleFont: { family: color('--fuente'), size: 12, weight: 'normal' },
                     bodyFont: { family: color('--fuente'), size: 15, weight: 'bold' },
                     callbacks: {
-                        title: function (items) { return formatoHora.format(new Date(items[0].parsed.x)); },
+                        title: function (items) { return 'Hora: ' + formatoHora.format(new Date(items[0].parsed.x)); },
                         label: function (item) {
-                            var f = decimales ? formatoDecimal : formatoEntero;
-                            return f.format(item.parsed.y) + unidad + '  ' + etiqueta;
+                            var val = item.parsed.y;
+                            if (esTemp) {
+                                return formatoDecimal.format(val) + ' °C · ' + clasificarTemperatura(val).etiqueta;
+                            }
+                            var estadoTxt = val >= umbralActual ? '¡Sobre el límite!' : 'Aire seguro';
+                            return estadoTxt + ' (' + formatoEntero.format(val) + ')';
                         }
                     }
                 }
@@ -384,8 +564,8 @@
                     border: { display: false },
                     ticks: {
                         color: color('--tenue'),
-                        font: { family: color('--fuente'), size: 12 },
-                        maxTicksLimit: 6,
+                        font: { family: color('--fuente'), size: 12, weight: 'bold' },
+                        maxTicksLimit: 5,
                         padding: 8,
                         maxRotation: 0,
                         callback: function (valor) { return formatoHoraCorta.format(new Date(valor)); }
@@ -396,11 +576,14 @@
                     border: { display: false },
                     ticks: {
                         color: color('--tenue'),
-                        font: { family: color('--fuente'), size: 12 },
+                        font: { family: color('--fuente'), size: 12, weight: 'bold' },
                         maxTicksLimit: 5,
                         padding: 8,
                         callback: function (valor) {
-                            return Number.isInteger(valor) ? formatoEntero.format(valor) : formatoDecimal.format(valor);
+                            if (esTemp) {
+                                return (Number.isInteger(valor) ? formatoEntero.format(valor) : formatoDecimal.format(valor)) + ' °C';
+                            }
+                            return formatoEntero.format(Math.round(valor));
                         }
                     }
                 }
@@ -411,24 +594,26 @@
     function conjunto(variableColor) {
         return {
             data: [],
+            fill: true,
             borderColor: color(variableColor),
-            backgroundColor: color(variableColor),
-            borderWidth: 2,
+            backgroundColor: function (ctx) { return degradadoVertical(ctx, variableColor); },
+            borderWidth: 3,
             borderJoinStyle: 'round',
             borderCapStyle: 'round',
             pointRadius: 0,
-            pointHoverRadius: 5,
-            pointHoverBorderWidth: 2,
-            pointHoverBorderColor: color('--papel'),
-            tension: 0.2,
+            pointHoverRadius: 6,
+            pointHoverBackgroundColor: color(variableColor),
+            pointHoverBorderWidth: 2.5,
+            pointHoverBorderColor: color('--superficie'),
+            tension: 0.28,
             spanGaps: false
         };
     }
 
     function crearGraficos() {
         if (typeof Chart === 'undefined') { return; }
-        var opcionesTemp = opcionesGrafico('temperatura', ' °C', true);
-        opcionesTemp.scales.y.grace = 1;          // 1 °C de aire arriba y abajo para no exagerar variaciones mínimas
+        var opcionesTemp = opcionesGrafico('temp');
+        opcionesTemp.scales.y.grace = 1.5;
         graficoTemperatura = new Chart($('grafico-temperatura'), {
             type: 'line',
             data: { datasets: [conjunto('--serie-temp')] },
@@ -436,9 +621,9 @@
             plugins: [pluginCruz]
         });
 
-        var opcionesGas = opcionesGrafico('gas', '', false);
+        var opcionesGas = opcionesGrafico('gas');
         opcionesGas.scales.y.min = 0;
-        opcionesGas.scales.y.suggestedMax = 2500;
+        opcionesGas.scales.y.suggestedMax = 1200;
         graficoGas = new Chart($('grafico-gas'), {
             type: 'line',
             data: { datasets: [conjunto('--serie-gas')] },
@@ -447,8 +632,6 @@
         });
     }
 
-    // Convierte la serie en puntos {x, y} e inserta cortes donde faltaron datos,
-    // para que el gráfico no una con una recta un período en que el equipo estuvo apagado.
     function puntos(serie, campo, tramo) {
         var resultado = [];
         var anterior = null;
@@ -462,6 +645,44 @@
         return resultado;
     }
 
+    function actualizarResumenesGraficos(serie) {
+        var temps = [];
+        var gases = [];
+        serie.forEach(function (p) {
+            if (p.temperatura !== null && p.temperatura !== undefined) { temps.push(p.temperatura); }
+            if (p.gas !== null && p.gas !== undefined) { gases.push(p.gas); }
+        });
+
+        if (temps.length) {
+            var ultimaT = temps[temps.length - 1];
+            var minT = Math.min.apply(null, temps);
+            var maxT = Math.max.apply(null, temps);
+            $('resumen-temp-actual').textContent = formatoDecimal.format(ultimaT) + ' °C';
+            $('resumen-temp-min').textContent = formatoDecimal.format(minT) + ' °C';
+            $('resumen-temp-max').textContent = formatoDecimal.format(maxT) + ' °C';
+        } else {
+            $('resumen-temp-actual').textContent = '–';
+            $('resumen-temp-min').textContent = '–';
+            $('resumen-temp-max').textContent = '–';
+        }
+
+        $('resumen-gas-umbral').textContent = formatoEntero.format(umbralActual);
+        if (gases.length) {
+            var maxG = Math.max.apply(null, gases);
+            var huboFuga = maxG >= umbralActual;
+            $('resumen-gas-max').textContent = formatoEntero.format(maxG);
+            var elEstado = $('resumen-gas-estado');
+            elEstado.textContent = huboFuga ? '¡Hubo alerta!' : 'Sin fugas';
+            elEstado.className = huboFuga ? 'texto-critico' : 'texto-ok';
+        } else {
+            $('resumen-gas-max').textContent = '–';
+            $('resumen-gas-estado').textContent = '–';
+            $('resumen-gas-estado').className = '';
+        }
+    }
+
+    var animarProximaSerie = true;
+
     function actualizarGraficos(datos) {
         if (!graficoTemperatura || !graficoGas) { return; }
         var serie = datos.serie || [];
@@ -469,13 +690,28 @@
         var desde = (datos.ahora - datos.minutos * 60) * 1000;
         var hasta = datos.ahora * 1000;
 
+        actualizarResumenesGraficos(serie);
+
+        var maxGasSerie = 0;
+        serie.forEach(function (p) { if (p.gas > maxGasSerie) { maxGasSerie = p.gas; } });
+        graficoGas.options.scales.y.suggestedMax = Math.max(Math.round(umbralActual * 1.45), maxGasSerie + 120);
+
+        var varColorGas = maxGasSerie >= umbralActual ? '--critico' : '--serie-gas';
+        graficoGas.data.datasets[0].borderColor = color(varColorGas);
+        graficoGas.data.datasets[0].pointHoverBackgroundColor = color(varColorGas);
+        graficoGas.data.datasets[0].backgroundColor = function (ctx) { return degradadoVertical(ctx, varColorGas); };
+
+        var usarAnim = animarProximaSerie && !reducirMov;
+        animarProximaSerie = false;
+
         [[graficoTemperatura, 'temperatura'], [graficoGas, 'gas']].forEach(function (par) {
             var grafico = par[0];
             var datosLinea = puntos(serie, par[1], tramo);
             grafico.data.datasets[0].data = datosLinea;
             grafico.options.scales.x.min = desde;
             grafico.options.scales.x.max = hasta;
-            grafico.update('none');
+            grafico.options.animation = usarAnim ? { duration: 450, easing: 'easeOutQuart' } : false;
+            grafico.update(usarAnim ? undefined : 'none');
             var hayDatos = datosLinea.some(function (p) { return p.y !== null; });
             var lienzo = grafico.canvas.parentNode;
             lienzo.querySelector('.vacio').hidden = hayDatos;
@@ -484,13 +720,12 @@
     }
 
     function aplicarTemaGraficos() {
-        [[graficoTemperatura, '--serie-temp'], [graficoGas, '--serie-gas']].forEach(function (par) {
+        [[graficoTemperatura, '--serie-temp', 'temp'], [graficoGas, '--serie-gas', 'gas']].forEach(function (par) {
             var grafico = par[0];
             if (!grafico) { return; }
-            var nuevas = opcionesGrafico('', '', false);
+            var nuevas = opcionesGrafico(par[2]);
             grafico.data.datasets[0].borderColor = color(par[1]);
-            grafico.data.datasets[0].backgroundColor = color(par[1]);
-            grafico.data.datasets[0].pointHoverBorderColor = color('--papel');
+            grafico.data.datasets[0].pointHoverBorderColor = color('--superficie');
             ['x', 'y'].forEach(function (eje) {
                 grafico.options.scales[eje].grid.color = nuevas.scales[eje].grid.color;
                 grafico.options.scales[eje].ticks.color = nuevas.scales[eje].ticks.color;
@@ -515,7 +750,6 @@
         return fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: controlador.signal })
             .then(function (respuesta) {
                 if (respuesta.status === 401) {
-                    // La sesión expiró: volver a iniciar sesión y regresar a este equipo
                     window.location.href = 'login.php?volver=' + encodeURIComponent(window.location.pathname + window.location.search);
                     throw new Error('Sesión expirada');
                 }
@@ -546,17 +780,16 @@
         consultar(conSerie).then(function () { setTimeout(ciclo, INTERVALO_MS); });
     }
 
-    // Cambio de rango: pide la serie de inmediato y reinicia el conteo
     document.querySelectorAll('input[name="rango"]').forEach(function (radio) {
         radio.addEventListener('change', function () {
             minutos = Number(radio.value);
+            animarProximaSerie = true;
             document.querySelectorAll('.lienzo').forEach(function (l) { l.classList.add('recargando'); });
             consultas = 1;
             consultar(true);
         });
     });
 
-    // Si cambia el modo claro/oscuro del sistema, los gráficos toman los nuevos colores
     if (window.matchMedia) {
         var oscuro = window.matchMedia('(prefers-color-scheme: dark)');
         if (oscuro.addEventListener) {
@@ -564,8 +797,7 @@
         }
     }
 
-    dibujarMarcasMedidor();
-    actualizarMedidor(null, umbralActual);
+    actualizarMedidor(null, umbralActual, false);
     crearGraficos();
     ciclo();
 })();

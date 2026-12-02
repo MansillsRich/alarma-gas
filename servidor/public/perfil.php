@@ -4,6 +4,7 @@
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
 require_once __DIR__ . '/../avisos.php';
+require_once __DIR__ . '/../passkeys.php';
 
 $usuario = exigir_sesion();
 $errores_datos = [];
@@ -69,10 +70,21 @@ try {
             }
             if (!$errores_clave) {
                 consultar($bd, 'UPDATE usuarios SET clave_hash = ? WHERE id = ?', 'si', [password_hash($nueva, PASSWORD_DEFAULT), $usuario['id']]);
+                consultar($bd, 'DELETE FROM sesiones_recordadas WHERE usuario_id = ?', 'i', [$usuario['id']]);
                 session_regenerate_id(true);
+                if (!empty($_COOKIE[COOKIE_RECORDAR])) {
+                    recordar_sesion($bd, (int) $usuario['id']);
+                }
                 avisar('exito', 'Cambiaste tu contraseña.');
                 redirigir('perfil.php');
             }
+        } elseif ($accion === 'passkey_eliminar') {
+            $pk_id = leer_entero($_POST['passkey_id'] ?? null, 1, PHP_INT_MAX);
+            if ($pk_id !== null) {
+                consultar($bd, 'DELETE FROM passkeys WHERE id = ? AND usuario_id = ?', 'ii', [$pk_id, $usuario['id']]);
+                avisar('exito', 'Quitamos esa Passkey de tu cuenta.');
+            }
+            redirigir('perfil.php#passkeys');
         } elseif ($accion === 'llamada_preferencias' && $usa_twilio) {
             $llamada = isset($_POST['aviso_llamada']) ? 1 : 0;
             $tel_guardado = consultar_fila($bd, 'SELECT telefono FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['telefono'] ?? '';
@@ -215,6 +227,13 @@ try {
         'i',
         [$usuario['id']]
     );
+    $passkeys = consultar_todas(
+        $bd,
+        'SELECT id, nombre, UNIX_TIMESTAMP(creado_en) AS creado_ts, UNIX_TIMESTAMP(ultimo_uso) AS uso_ts
+         FROM passkeys WHERE usuario_id = ? ORDER BY id DESC',
+        'i',
+        [$usuario['id']]
+    );
 } catch (mysqli_sql_exception $error) {
     registrar_error('perfil', $error);
     http_response_code(500);
@@ -277,6 +296,58 @@ encabezado('Perfil', $usuario, 'perfil');
         </form>
     </section>
 </div>
+
+<section class="tarjeta tarjeta-passkeys" id="passkeys" aria-labelledby="passkeys-titulo">
+    <div class="tarjeta-cabecera">
+        <h2 id="passkeys-titulo">Acceso rápido (Huella o rostro)</h2>
+        <?php if ($passkeys): ?><span class="insignia insignia-ok"><?= count($passkeys) === 1 ? '1 activo' : count($passkeys) . ' activos' ?></span><?php endif; ?>
+    </div>
+    <p>Activa el acceso rápido en tu Mac, iPhone, Android o PC para ingresar en un toque con tu huella (Touch ID), reconocimiento facial (Face ID) o PIN del equipo, sin escribir tu correo ni tu contraseña.</p>
+
+    <?php if (!passkeys_disponibles_en_host()): ?>
+        <div class="aviso aviso-info passkey-aviso" id="passkey-aviso-localhost">
+            <?php if (passkey_rp_id() === '127.0.0.1'): ?>
+            Para usar Acceso rápido en desarrollo local, abre <a href="http://localhost:8080/perfil.php#passkeys"><strong>http://localhost:8080/perfil.php#passkeys</strong></a> en vez de <code>127.0.0.1</code>.
+            <?php else: ?>
+            El acceso biométrico requiere abrir GasSafe por <strong>localhost</strong> (en local) o mediante un dominio seguro con <strong>HTTPS</strong>.
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($passkeys): ?>
+    <ul class="lista-filas">
+        <?php foreach ($passkeys as $pk): ?>
+        <li>
+            <div class="fila-principal">
+                <span class="fila-titulo"><?= e($pk['nombre']) ?></span>
+                <span class="ayuda">
+                    Vinculado el <?= e(date('d/m/Y H:i', (int) $pk['creado_ts'])) ?>
+                    · <?= $pk['uso_ts'] ? 'Último ingreso: ' . e(date('d/m/Y H:i', (int) $pk['uso_ts'])) : 'Listo para usar' ?>
+                </span>
+            </div>
+            <form method="post" onsubmit="return confirm('¿Quitar el acceso rápido de este dispositivo?');">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="passkey_eliminar">
+                <input type="hidden" name="passkey_id" value="<?= (int) $pk['id'] ?>">
+                <button type="submit" class="boton boton-chico boton-peligro">Quitar</button>
+            </form>
+        </li>
+        <?php endforeach; ?>
+    </ul>
+    <?php endif; ?>
+
+    <?php if (passkeys_disponibles_en_host()): ?>
+    <div class="passkey-nuevo">
+        <label for="passkey-nombre">Nombre de este dispositivo</label>
+        <input id="passkey-nombre" type="text" maxlength="80" placeholder="Ej. Mi Mac / Mi iPhone">
+        <button type="button" class="boton boton-principal boton-acceso-rapido-perfil" id="boton-passkey-registrar" data-csrf="<?= e(token_csrf()) ?>">
+            <svg class="icono" aria-hidden="true"><use href="#i-huella"/></svg>
+            <span>Activar acceso rápido</span>
+        </button>
+        <p class="aviso aviso-error passkey-error" id="passkey-registro-error" role="alert" hidden></p>
+    </div>
+    <?php endif; ?>
+</section>
 
 <section class="tarjeta tarjeta-telegram" id="telegram" aria-labelledby="telegram-titulo">
     <div class="tarjeta-cabecera">
@@ -424,4 +495,8 @@ encabezado('Perfil', $usuario, 'perfil');
     <?php endif; ?>
 </section>
 <?php
-pie($enlace_tg ? ['vendor/qrcode.js', 'js/qr.js'] : []);
+$scripts_perfil = ['js/passkey.js'];
+if ($enlace_tg) {
+    array_unshift($scripts_perfil, 'vendor/qrcode.js', 'js/qr.js');
+}
+pie($scripts_perfil);

@@ -1,8 +1,7 @@
 // =====================================================================
-//  ayuda.js - Botón Ayuda: chat de preguntas frecuentes con Michi
-//  (o el asistente que se elija: Doggo, Canario o Rata)
-//  y la guía del panel en la pestaña "Ver más".
-//  Las preguntas y respuestas están en js/preguntas.js.
+//  ayuda.js - Asistente interactivo en el margen inferior en todas las vistas
+//  (Michi, Doggo, Canario o Rata), con respuestas contextuales por pantalla
+//  y botones rápidos [data-ayuda-clave] para explicar métricas o gráficos.
 // =====================================================================
 (function () {
     'use strict';
@@ -13,22 +12,26 @@
         return;
     }
     if (typeof ventana.show !== 'function') {
-        botonAbrir.hidden = true;          // navegador muy antiguo sin <dialog>
+        botonAbrir.hidden = true;
         return;
     }
 
-    var preguntas = window.PREGUNTAS_AYUDA || [];
+    var vistaActual = ventana.dataset.vista || document.body.dataset.vista || 'panel';
+    var catalogo = (window.AYUDA_POR_VISTA && window.AYUDA_POR_VISTA[vistaActual])
+        || (window.AYUDA_POR_VISTA && window.AYUDA_POR_VISTA.panel)
+        || { subtitulo: 'Asistente de ayuda', saludo: '¿En qué te puedo ayudar?', preguntas: window.PREGUNTAS_AYUDA || [] };
+    var preguntas = catalogo.preguntas || [];
+
     var chat = document.getElementById('ayuda-chat');
     var guia = document.getElementById('ayuda-guia');
     var mensajes = document.getElementById('chat-mensajes');
     var opciones = document.getElementById('chat-opciones');
     var michi = document.getElementById('michi');
-    var nombre = 'Michi';                  // asistente elegido (ver "Cambiar asistente")
+    var nombre = 'Michi';
     var emoji = '🐱';
     var saludado = false;
     var respondiendo = false;
 
-    // ---------- Mensajes ----------
     function bajar() {
         mensajes.scrollTop = mensajes.scrollHeight;
     }
@@ -40,13 +43,19 @@
         mensajes.appendChild(burbuja);
     }
 
-    // Mensaje de Michi: su carita + párrafos + enlaces opcionales
     function mensajeMichi(parrafos, enlaces) {
         var fila = document.createElement('div');
         fila.className = 'chat-fila';
         var cara = michi.cloneNode(true);
         cara.removeAttribute('id');
+        cara.removeAttribute('role');
+        cara.removeAttribute('tabindex');
+        cara.removeAttribute('aria-label');
+        cara.setAttribute('aria-hidden', 'true');
         cara.setAttribute('class', 'michi michi-mini');
+        cara.querySelectorAll('circle.michi-pupila, circle.michi-brillo').forEach(function (ojo) {
+            ojo.style.transform = '';
+        });
         fila.appendChild(cara);
 
         var burbuja = document.createElement('div');
@@ -84,8 +93,75 @@
         return fila;
     }
 
+    var formConsulta = document.getElementById('asistente-consulta-form');
+    var inputConsulta = document.getElementById('asistente-consulta-texto');
+    var checkTelegram = document.getElementById('asistente-enviar-tg');
+
+    function consultarServidor(textoPregunta, etiquetaVisible) {
+        if (respondiendo || !textoPregunta) {
+            return;
+        }
+        var csrf = formConsulta ? formConsulta.dataset.csrf : '';
+        respondiendo = true;
+        mensajeUsuario(etiquetaVisible || textoPregunta);
+        var puntos = escribiendo();
+        bajar();
+
+        fetch('asistente_api.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                csrf: csrf,
+                pregunta: textoPregunta,
+                enviar_telegram: checkTelegram && checkTelegram.checked ? 1 : 0
+            })
+        })
+            .then(function (r) {
+                return r.json().catch(function () {
+                    return { ok: false, error: 'No se pudo procesar la respuesta.' };
+                });
+            })
+            .then(function (datos) {
+                puntos.remove();
+                if (!datos.ok) {
+                    mensajeMichi([datos.error || 'No pude consultar los registros en este momento.']);
+                } else {
+                    var lista = (datos.parrafos || []).slice();
+                    if (datos.nota_telegram) {
+                        lista.push(datos.nota_telegram);
+                    }
+                    mensajeMichi(lista);
+                }
+                bajar();
+                respondiendo = false;
+            })
+            .catch(function () {
+                puntos.remove();
+                mensajeMichi(['Sin conexión con el servidor. Inténtalo de nuevo en unos segundos.']);
+                bajar();
+                respondiendo = false;
+            });
+    }
+
+    if (formConsulta && inputConsulta) {
+        formConsulta.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var texto = inputConsulta.value.trim();
+            if (!texto || respondiendo) {
+                return;
+            }
+            inputConsulta.value = '';
+            consultarServidor(texto, texto);
+        });
+    }
+
     function responder(item) {
-        if (respondiendo) {
+        if (respondiendo || !item) {
+            return;
+        }
+        if (item.consultaServidor) {
+            consultarServidor(item.consultaServidor, item.pregunta);
             return;
         }
         respondiendo = true;
@@ -94,13 +170,13 @@
         bajar();
         setTimeout(function () {
             puntos.remove();
-            mensajeMichi(item.respuesta, item.enlaces);
+            var textos = typeof item.dinamica === 'function' ? item.dinamica() : (item.respuesta || []);
+            mensajeMichi(textos, item.enlaces);
             bajar();
             respondiendo = false;
-        }, 700);
+        }, 450);
     }
 
-    // ---------- Botones de preguntas ----------
     preguntas.forEach(function (item) {
         var boton = document.createElement('button');
         boton.type = 'button';
@@ -112,8 +188,8 @@
         opciones.appendChild(boton);
     });
 
-    // ---------- Pestañas: chat y "Ver más" ----------
-    var soporte = document.getElementById('ayuda-soporte');   // no existe si SOPORTE_CHAT_ID está apagado
+    // ---------- Pestañas: chat, guía y soporte en vivo ----------
+    var soporte = document.getElementById('ayuda-soporte');
     function mostrar(panel) {
         chat.hidden = panel !== 'chat';
         guia.hidden = panel !== 'guia';
@@ -131,7 +207,6 @@
         bajar();
     });
 
-    // ---------- Soporte en vivo (soporte.php <-> Telegram del equipo) ----------
     if (soporte) {
         var listaSoporte = document.getElementById('soporte-mensajes');
         var formSoporte = document.getElementById('soporte-form');
@@ -146,7 +221,7 @@
             burbuja.className = 'chat-burbuja ' + (m.de === 'usuario' ? 'chat-usuario' : 'chat-michi');
             if (m.de !== 'usuario') {
                 var autor = document.createElement('strong');
-                autor.textContent = m.de === 'soporte' ? 'Soporte' : nombre;
+                autor.textContent = m.de === 'soporte' ? 'Soporte GasSafe' : nombre;
                 burbuja.appendChild(autor);
             }
             var p = document.createElement('p');
@@ -174,11 +249,10 @@
                         listaSoporte.scrollTop = listaSoporte.scrollHeight;
                     }
                 })
-                .catch(function () {})        // sin red: se reintenta en la próxima vuelta
+                .catch(function () {})
                 .then(function () { consultando = false; });
         };
 
-        // Solo se consulta mientras la pestaña está a la vista
         setInterval(function () {
             if (ventana.open && !soporte.hidden) {
                 cargarSoporte();
@@ -213,7 +287,6 @@
                 })
                 .then(function (respuesta) {
                     if (respuesta.ok && respuesta.comando) {
-                        // Comando (/estado, /resumen...): respuesta inmediata, no queda guardada
                         textoSoporte.value = '';
                         agregarMensaje({ de: 'usuario', texto: respuesta.comando });
                         agregarMensaje({ de: 'bot', texto: respuesta.respuesta });
@@ -232,7 +305,6 @@
                     formSoporte.querySelector('button').disabled = false;
                 });
         });
-        // Enter envía; Shift+Enter hace un salto de línea
         textoSoporte.addEventListener('keydown', function (evento) {
             if (evento.key === 'Enter' && !evento.shiftKey) {
                 evento.preventDefault();
@@ -241,10 +313,152 @@
         });
     }
 
-    // ---------- Botón flotante con la cara del asistente ----------
+    // ---------- Asistente apoyado en el margen inferior e interactividad ----------
+    var figuraBoton = document.getElementById('michi-figura');
+    var globoBoton = document.getElementById('michi-globo');
+    var subtituloCabecera = document.getElementById('michi-subtitulo');
     var caraBoton = michi.cloneNode(true);
     caraBoton.removeAttribute('id');
-    botonAbrir.prepend(caraBoton);
+    caraBoton.removeAttribute('role');
+    caraBoton.removeAttribute('tabindex');
+    caraBoton.removeAttribute('aria-label');
+    caraBoton.setAttribute('class', 'michi');
+    figuraBoton.appendChild(caraBoton);
+
+    var sonidoActual = '¡Aquí estoy para ayudarte!';
+    var estadoSensorActual = 'normal';
+    var temporizadorSubtitulo = null;
+    var sinMovimiento = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function animarSalto(elemento) {
+        if (!elemento || sinMovimiento) {
+            return;
+        }
+        elemento.classList.remove('asistente-salta');
+        void elemento.offsetWidth;
+        elemento.classList.add('asistente-salta');
+        setTimeout(function () {
+            elemento.classList.remove('asistente-salta');
+        }, 450);
+    }
+
+    function actualizarGloboYEstado() {
+        if (estadoSensorActual === 'peligro') {
+            botonAbrir.dataset.alerta = 'peligro';
+            globoBoton.textContent = '⚠️ ¡Gas detectado!';
+            if (!temporizadorSubtitulo && subtituloCabecera) {
+                subtituloCabecera.textContent = '⚠️ ¡Alerta de gas activa!';
+            }
+        } else {
+            delete botonAbrir.dataset.alerta;
+            globoBoton.textContent = 'Pregúntale a ' + nombre;
+            if (!temporizadorSubtitulo && subtituloCabecera) {
+                subtituloCabecera.textContent = catalogo.subtitulo || 'Guía de esta pantalla';
+            }
+        }
+    }
+
+    function moverOjosHacia(svg, clienteX, clienteY) {
+        if (!svg || sinMovimiento) {
+            return;
+        }
+        var rect = svg.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) {
+            return;
+        }
+        var cx = rect.left + rect.width / 2;
+        var cy = rect.top + rect.height * 0.52;
+        var dx = clienteX - cx;
+        var dy = clienteY - cy;
+        var distancia = Math.hypot(dx, dy) || 1;
+        var maxDesplazamiento = 2.2;
+        var factor = Math.min(maxDesplazamiento, distancia / 45) / distancia;
+        var ox = (dx * factor).toFixed(2);
+        var oy = (dy * factor).toFixed(2);
+        svg.querySelectorAll('circle.michi-pupila, circle.michi-brillo').forEach(function (pieza) {
+            pieza.style.transform = 'translate(' + ox + 'px, ' + oy + 'px)';
+        });
+    }
+
+    var rafMirada = false;
+    var ultimoX = 0;
+    var ultimoY = 0;
+    document.addEventListener('pointermove', function (e) {
+        if (sinMovimiento) {
+            return;
+        }
+        ultimoX = e.clientX;
+        ultimoY = e.clientY;
+        if (rafMirada) {
+            return;
+        }
+        rafMirada = true;
+        requestAnimationFrame(function () {
+            rafMirada = false;
+            moverOjosHacia(caraBoton, ultimoX, ultimoY);
+            if (ventana.open) {
+                moverOjosHacia(michi, ultimoX, ultimoY);
+            }
+        });
+    });
+
+    function acariciarAsistente() {
+        animarSalto(michi);
+        animarSalto(caraBoton);
+        if (!subtituloCabecera) {
+            return;
+        }
+        clearTimeout(temporizadorSubtitulo);
+        subtituloCabecera.textContent = sonidoActual;
+        temporizadorSubtitulo = setTimeout(function () {
+            temporizadorSubtitulo = null;
+            actualizarGloboYEstado();
+        }, 2400);
+    }
+    michi.addEventListener('click', acariciarAsistente);
+    michi.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            acariciarAsistente();
+        }
+    });
+
+    // Reacción ante alerta de gas tanto en dispositivo.php (#estado) como en panel.php (.equipo[data-estado="peligro"])
+    var bandaEstado = document.getElementById('estado');
+    if (bandaEstado && typeof MutationObserver === 'function') {
+        var observarEstado = function () {
+            var nuevo = bandaEstado.dataset.estado || 'normal';
+            if (nuevo !== estadoSensorActual) {
+                estadoSensorActual = nuevo;
+                actualizarGloboYEstado();
+                if (nuevo === 'peligro') {
+                    animarSalto(caraBoton);
+                }
+            }
+        };
+        observarEstado();
+        new MutationObserver(observarEstado).observe(bandaEstado, {
+            attributes: true,
+            attributeFilter: ['data-estado']
+        });
+    } else if (document.getElementById('hogares') && typeof MutationObserver === 'function') {
+        var revisarHogares = function () {
+            var peligro = document.querySelector('.equipo[data-estado="peligro"]') ? 'peligro' : 'normal';
+            if (peligro !== estadoSensorActual) {
+                estadoSensorActual = peligro;
+                actualizarGloboYEstado();
+                if (peligro === 'peligro') {
+                    animarSalto(caraBoton);
+                }
+            }
+        };
+        revisarHogares();
+        new MutationObserver(revisarHogares).observe(document.getElementById('hogares'), {
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['data-estado']
+        });
+    }
 
     // ---------- Cambiar asistente: Michi, Doggo, Canario o Rata ----------
     var botonCambiar = document.getElementById('cambiar-asistente');
@@ -253,13 +467,15 @@
 
     function usarAsistente(opcion) {
         var dibujo = opcion.querySelector('svg').innerHTML;
-        michi.innerHTML = dibujo;          // las caritas de los mensajes nuevos se copian de aquí
+        michi.innerHTML = dibujo;
         caraBoton.innerHTML = dibujo;
         nombre = opcion.dataset.nombre;
         emoji = opcion.dataset.emoji;
+        sonidoActual = opcion.dataset.sonido || ('¡Hola! Soy ' + nombre + ' ' + emoji);
         document.getElementById('ayuda-titulo').textContent = nombre;
-        botonAbrir.querySelector('span').textContent = nombre;
-        botonAbrir.setAttribute('aria-label', nombre + ', ayuda');
+        michi.setAttribute('aria-label', 'Acariciar a ' + nombre);
+        botonAbrir.setAttribute('aria-label', nombre + ', asistente de ayuda');
+        actualizarGloboYEstado();
         asistentes.forEach(function (o) {
             o.setAttribute('aria-pressed', o === opcion ? 'true' : 'false');
         });
@@ -272,7 +488,7 @@
     var guardado = null;
     try {
         guardado = localStorage.getItem('asistente');
-    } catch (e) {}                         // modo privado o almacenamiento bloqueado: queda Michi
+    } catch (e) {}
     usarAsistente(Array.prototype.find.call(asistentes, function (o) {
         return o.dataset.nombre === guardado;
     }) || asistentes[0]);
@@ -285,9 +501,12 @@
             abrirMenu(false);
             botonCambiar.focus();
             if (opcion.dataset.nombre === nombre) {
+                acariciarAsistente();
                 return;
             }
             usarAsistente(opcion);
+            animarSalto(michi);
+            animarSalto(caraBoton);
             try {
                 localStorage.setItem('asistente', nombre);
             } catch (e) {}
@@ -297,27 +516,50 @@
         });
     });
 
-    // ---------- Abrir y cerrar (chat flotante, sin bloquear la página) ----------
-    botonAbrir.addEventListener('click', function () {
-        if (ventana.open) {
-            ventana.close();
-            return;
-        }
+    function saludar() {
+        mensajeMichi(['¡Hola! Soy ' + nombre + ' ' + emoji, catalogo.saludo]);
+    }
+
+    function abrirChatConAsistente() {
         mostrar('chat');
-        ventana.show();
-        botonAbrir.setAttribute('aria-expanded', 'true');
+        if (!ventana.open) {
+            ventana.show();
+            botonAbrir.setAttribute('aria-expanded', 'true');
+        }
         if (!saludado) {
             saludado = true;
             saludar();
         }
         bajar();
-    });
-    function saludar() {
-        mensajeMichi(['¡Hola! Soy ' + nombre + ' ' + emoji, '¿En qué te puedo ayudar? Elige una pregunta de abajo.']);
     }
+
+    botonAbrir.addEventListener('click', function () {
+        animarSalto(caraBoton);
+        if (ventana.open) {
+            ventana.close();
+            return;
+        }
+        abrirChatConAsistente();
+    });
+
+    // Botones contextuales dentro de cualquier vista: <button data-ayuda-clave="medidor">
+    document.querySelectorAll('[data-ayuda-clave]').forEach(function (disparador) {
+        disparador.addEventListener('click', function () {
+            var clave = disparador.dataset.ayudaClave;
+            var pregunta = Array.prototype.find.call(preguntas, function (p) {
+                return p.clave === clave;
+            });
+            animarSalto(caraBoton);
+            abrirChatConAsistente();
+            if (pregunta) {
+                responder(pregunta);
+            }
+        });
+    });
+
     document.getElementById('limpiar-chat').addEventListener('click', function () {
         if (respondiendo) {
-            return;                          // no borrar mientras Michi está escribiendo
+            return;
         }
         mensajes.textContent = '';
         saludar();
@@ -330,7 +572,7 @@
         botonAbrir.focus();
     });
     document.addEventListener('keydown', function (evento) {
-        if (evento.key === 'Escape' && ventana.open) {   // show() no cierra con Esc como showModal()
+        if (evento.key === 'Escape' && ventana.open) {
             ventana.close();
         }
     });

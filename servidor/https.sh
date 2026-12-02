@@ -8,7 +8,7 @@
 #    2. En Lightsail, pestaña Networking, agrega la regla HTTPS (TCP 443).
 #
 #  Uso (desde /var/www/alarma-gas):
-#      sudo bash servidor/https.sh alarmagas-uct.duckdns.org [tu@correo.cl]
+#      sudo bash servidor/https.sh gassafe.duckdns.org [tu@correo.cl]
 #
 #  El correo es opcional: Let's Encrypt lo usa solo para avisar si el
 #  certificado no se pudo renovar. La renovación es automática.

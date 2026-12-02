@@ -1,6 +1,6 @@
 <?php
 // =====================================================================
-//  panel.php - "Mis hogares": cada hogar con el estado de sus equipos.
+//  panel.php - "Mis hogares": cada hogar con el estado visual de sus equipos.
 //  js/panel.js actualiza los estados cada 5 s sin recargar la página.
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
@@ -19,39 +19,44 @@ try {
 
 $hogares = $datos['hogares'];
 
-function texto_lectura($equipo)
+function resumen_aire_equipo($equipo)
 {
     if ($equipo['ts'] === null) {
-        return 'Esperando la primera lectura';
+        return 'Sin lecturas aún';
     }
-    $partes = ['Gas ' . number_format($equipo['gas'], 0, ',', '.')];
-    if ($equipo['temperatura'] !== null) {
-        $partes[] = number_format($equipo['temperatura'], 1, ',', '.') . ' °C';
+    $gas = (int) ($equipo['gas'] ?? 0);
+    $umbral = max(1, (int) ($equipo['umbral'] ?? 700));
+    if ($equipo['estado'] === 'peligro' || $gas >= $umbral) {
+        return '¡Gas sobre límite!';
     }
-    if ($equipo['humedad'] !== null) {
-        $partes[] = number_format($equipo['humedad'], 0, ',', '.') . ' %';
+    if ($gas >= (int) round($umbral * 0.65)) {
+        return 'Aire en precaución';
     }
-    return implode(' · ', $partes);
+    return 'Aire limpio';
 }
 
 encabezado('Mis hogares', $usuario, 'panel');
 ?>
-<header class="pagina-cabecera pagina-cabecera-acciones">
-    <div>
-        <h1>Mis hogares</h1>
-        <p class="subtitulo">Hola, <?= e($usuario['nombre']) ?>.</p>
+<header class="pagina-cabecera panel-hero">
+    <div class="panel-hero-marca">
+        <?= logo_gassafe('icono', 'panel-hero-icono') ?>
+        <div>
+            <h1>Mis hogares</h1>
+            <p class="subtitulo">Hola, <strong><?= e($usuario['nombre']) ?></strong>. Aquí ves la seguridad y el clima de tu familia en vivo.</p>
+        </div>
     </div>
     <div class="acciones">
-        <a class="boton boton-principal" href="vincular.php">Agregar equipo</a>
+        <a class="boton boton-principal" href="vincular.php">+ Agregar equipo</a>
         <a class="boton" href="hogar.php">Nuevo hogar</a>
     </div>
 </header>
 
 <?php if (!$hogares): ?>
-<section class="vacio-grande">
-    <h2>Todavía no tienes hogares</h2>
-    <p>Escanea el código QR que viene en la caja del detector con la cámara del celular, o escribe su código: crearemos tu hogar en el mismo paso.</p>
-    <div class="acciones">
+<section class="tarjeta vacio-grande vacio-centrado">
+    <?= logo_gassafe('completo', 'vacio-logo', NOMBRE_SITIO) ?>
+    <h2>Comienza protegiendo tu primer hogar</h2>
+    <p>Escanea el código QR que viene en la caja de tu detector GasSafe con la cámara del celular, o escribe su código: crearemos tu hogar en el mismo paso.</p>
+    <div class="acciones acciones-centradas">
         <a class="boton boton-principal" href="vincular.php">Agregar mi detector</a>
         <a class="boton" href="hogar.php">Solo crear un hogar</a>
     </div>
@@ -60,33 +65,51 @@ encabezado('Mis hogares', $usuario, 'panel');
 
 <div class="hogares" id="hogares">
 <?php foreach ($hogares as $hogar): ?>
-    <section class="hogar" aria-labelledby="hogar-<?= $hogar['id'] ?>">
+    <section class="hogar tarjeta" aria-labelledby="hogar-<?= (int) $hogar['id'] ?>">
         <div class="hogar-cabecera">
-            <div>
-                <h2 id="hogar-<?= $hogar['id'] ?>"><?= e($hogar['nombre']) ?></h2>
-                <p class="subtitulo">
-                    <?= $hogar['persona_nombre'] ? 'Vive aquí: ' . e($hogar['persona_nombre']) . ' · ' : '' ?>
-                    <?= $hogar['rol'] === 'titular' ? 'Eres titular' : 'Eres familiar (solo lectura)' ?>
-                </p>
+            <div class="hogar-titulo-grupo">
+                <span class="hogar-icono" aria-hidden="true"><svg class="icono"><use href="#i-hogar"/></svg></span>
+                <div>
+                    <h2 id="hogar-<?= (int) $hogar['id'] ?>"><?= e($hogar['nombre']) ?></h2>
+                    <p class="subtitulo">
+                        <?= $hogar['persona_nombre'] ? 'Vive aquí: <strong>' . e($hogar['persona_nombre']) . '</strong> · ' : '' ?>
+                        <?= $hogar['rol'] === 'titular' ? 'Titular' : 'Familiar' ?>
+                    </p>
+                </div>
             </div>
-            <a class="enlace" href="hogar.php?id=<?= $hogar['id'] ?>"><?= $hogar['rol'] === 'titular' ? 'Administrar hogar' : 'Ver hogar' ?></a>
+            <a class="boton boton-chico" href="hogar.php?id=<?= (int) $hogar['id'] ?>"><?= $hogar['rol'] === 'titular' ? 'Administrar hogar' : 'Ver detalles' ?></a>
         </div>
 
         <?php if (!$hogar['equipos']): ?>
         <p class="hogar-vacio">
-            Sin equipos.
+            Este hogar todavía no tiene detectores conectados.
             <?php if ($hogar['rol'] === 'titular'): ?>
-            <a href="vincular.php?hogar=<?= $hogar['id'] ?>">Agrega el detector con el código de su caja.</a>
+            <a href="vincular.php?hogar=<?= (int) $hogar['id'] ?>">Agrega un detector con el código de su caja.</a>
             <?php endif; ?>
         </p>
         <?php else: ?>
         <ul class="equipos">
             <?php foreach ($hogar['equipos'] as $equipo): ?>
             <li>
-                <a class="equipo" href="dispositivo.php?id=<?= $equipo['id'] ?>" data-equipo="<?= $equipo['id'] ?>" data-estado="<?= e($equipo['estado']) ?>">
-                    <span class="equipo-nombre"><?= e($equipo['nombre']) ?></span>
-                    <span class="equipo-estado"><span class="punto" aria-hidden="true"></span><span class="equipo-estado-texto"><?= e($equipo['estado_texto']) ?></span></span>
-                    <span class="equipo-lectura"><?= e(texto_lectura($equipo)) ?></span>
+                <a class="equipo" href="dispositivo.php?id=<?= (int) $equipo['id'] ?>" data-equipo="<?= (int) $equipo['id'] ?>" data-estado="<?= e($equipo['estado']) ?>">
+                    <div class="equipo-arriba">
+                        <span class="equipo-nombre"><?= e($equipo['nombre']) ?></span>
+                        <span class="equipo-estado"><span class="punto" aria-hidden="true"></span><span class="equipo-estado-texto"><?= e($equipo['estado_texto']) ?></span></span>
+                    </div>
+                    <div class="equipo-chips">
+                        <span class="equipo-chip equipo-chip-aire">
+                            <svg class="icono" aria-hidden="true"><use href="#i-escudo"/></svg>
+                            <strong class="equipo-aire-texto"><?= e(resumen_aire_equipo($equipo)) ?></strong>
+                        </span>
+                        <span class="equipo-chip equipo-chip-temp">
+                            <svg class="icono" aria-hidden="true"><use href="#i-termometro"/></svg>
+                            <strong class="equipo-temp-texto"><?= $equipo['temperatura'] !== null ? e(number_format($equipo['temperatura'], 1, ',', '.') . ' °C') : '– °C' ?></strong>
+                        </span>
+                        <span class="equipo-chip equipo-chip-hum">
+                            <svg class="icono" aria-hidden="true"><use href="#i-gota"/></svg>
+                            <strong class="equipo-hum-texto"><?= $equipo['humedad'] !== null ? e(number_format($equipo['humedad'], 0, ',', '.') . ' %') : '– %' ?></strong>
+                        </span>
+                    </div>
                 </a>
             </li>
             <?php endforeach; ?>
