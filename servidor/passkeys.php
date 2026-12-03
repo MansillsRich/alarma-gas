@@ -10,6 +10,7 @@
 require_once __DIR__ . '/sesion.php';
 
 const SEGUNDOS_DESAFIO_PASSKEY = 300;
+const MAX_PASSKEYS_USUARIO = 3;
 
 function b64url_codificar($binario)
 {

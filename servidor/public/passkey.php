@@ -46,6 +46,12 @@ try {
             'i',
             [$usuario['id']]
         );
+        if (count($actuales) >= MAX_PASSKEYS_USUARIO) {
+            responder_json([
+                'ok'    => false,
+                'error' => 'Ya alcanzaste el límite máximo de ' . MAX_PASSKEYS_USUARIO . ' dispositivos con Acceso rápido. Quita uno en tu perfil para agregar otro.',
+            ], 400);
+        }
         $excluir = [];
         foreach ($actuales as $fila) {
             $excluir[] = ['type' => 'public-key', 'id' => $fila['credencial_id']];
@@ -113,6 +119,14 @@ try {
         $pem = spki_der_a_pem($spki_der);
         if ($pem === null) {
             responder_json(['ok' => false, 'error' => 'Tu navegador no entregó una clave pública compatible.'], 400);
+        }
+
+        $total = consultar_fila($bd, 'SELECT COUNT(*) AS n FROM passkeys WHERE usuario_id = ?', 'i', [$usuario['id']]);
+        if ((int) ($total['n'] ?? 0) >= MAX_PASSKEYS_USUARIO) {
+            responder_json([
+                'ok'    => false,
+                'error' => 'Ya alcanzaste el límite máximo de ' . MAX_PASSKEYS_USUARIO . ' dispositivos con Acceso rápido. Quita uno en tu perfil para agregar otro.',
+            ], 400);
         }
 
         $existe = consultar_fila($bd, 'SELECT id FROM passkeys WHERE credencial_id = ?', 's', [$credencial_id]);

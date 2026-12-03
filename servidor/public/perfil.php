@@ -300,9 +300,9 @@ encabezado('Perfil', $usuario, 'perfil');
 <section class="tarjeta tarjeta-passkeys" id="passkeys" aria-labelledby="passkeys-titulo">
     <div class="tarjeta-cabecera">
         <h2 id="passkeys-titulo">Acceso rápido (Huella o rostro)</h2>
-        <?php if ($passkeys): ?><span class="insignia insignia-ok"><?= count($passkeys) === 1 ? '1 activo' : count($passkeys) . ' activos' ?></span><?php endif; ?>
+        <?php if ($passkeys): ?><span class="insignia insignia-ok"><?= count($passkeys) ?> / <?= MAX_PASSKEYS_USUARIO ?> activos</span><?php endif; ?>
     </div>
-    <p>Activa el acceso rápido en tu Mac, iPhone, Android o PC para ingresar en un toque con tu huella (Touch ID), reconocimiento facial (Face ID) o PIN del equipo, sin escribir tu correo ni tu contraseña.</p>
+    <p>Puedes guardar hasta <?= MAX_PASSKEYS_USUARIO ?> dispositivos (Mac, iPhone, Android o PC) para ingresar en un toque con tu huella (Touch ID), reconocimiento facial (Face ID) o PIN del equipo, sin escribir tu correo ni tu contraseña.</p>
 
     <?php if (!passkeys_disponibles_en_host()): ?>
         <div class="aviso aviso-info passkey-aviso" id="passkey-aviso-localhost">
@@ -337,15 +337,19 @@ encabezado('Perfil', $usuario, 'perfil');
     <?php endif; ?>
 
     <?php if (passkeys_disponibles_en_host()): ?>
-    <div class="passkey-nuevo">
-        <label for="passkey-nombre">Nombre de este dispositivo</label>
-        <input id="passkey-nombre" type="text" maxlength="80" placeholder="Ej. Mi Mac / Mi iPhone">
-        <button type="button" class="boton boton-principal boton-acceso-rapido-perfil" id="boton-passkey-registrar" data-csrf="<?= e(token_csrf()) ?>">
-            <svg class="icono" aria-hidden="true"><use href="#i-huella"/></svg>
-            <span>Activar acceso rápido</span>
-        </button>
-        <p class="aviso aviso-error passkey-error" id="passkey-registro-error" role="alert" hidden></p>
-    </div>
+        <?php if (count($passkeys) >= MAX_PASSKEYS_USUARIO): ?>
+        <p class="aviso aviso-info passkey-aviso">Ya alcanzaste el límite máximo de <?= MAX_PASSKEYS_USUARIO ?> dispositivos con Acceso rápido. Quita uno de la lista si quieres agregar otro.</p>
+        <?php else: ?>
+        <div class="passkey-nuevo">
+            <label for="passkey-nombre">Nombre de este dispositivo</label>
+            <input id="passkey-nombre" type="text" maxlength="80" placeholder="Ej. Mi Mac / Mi iPhone">
+            <button type="button" class="boton boton-principal boton-acceso-rapido-perfil" id="boton-passkey-registrar" data-csrf="<?= e(token_csrf()) ?>">
+                <svg class="icono" aria-hidden="true"><use href="#i-huella"/></svg>
+                <span>Activar acceso rápido</span>
+            </button>
+            <p class="aviso aviso-error passkey-error" id="passkey-registro-error" role="alert" hidden></p>
+        </div>
+        <?php endif; ?>
     <?php endif; ?>
 </section>
 
