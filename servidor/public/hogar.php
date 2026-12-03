@@ -151,14 +151,10 @@ try {
             redirigir(($_POST['volver'] ?? '') === 'equipo' ? 'dispositivo.php?id=' . $dispositivo_id : 'hogar.php?id=' . $hogar_id);
         } elseif ($accion === 'desvincular') {
             $dispositivo_id = (int) ($_POST['dispositivo_id'] ?? 0);
-            $liberados = consultar(
-                $bd,
-                'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL, desconectado = 0 WHERE id = ? AND hogar_id = ?',
-                'ii',
-                [$dispositivo_id, $hogar_id]
-            );
-            if ($liberados === 1) {
-                avisar('exito', 'Desvinculaste el equipo. Quedó libre: cualquier cuenta puede agregarlo con el código o el QR de su caja.');
+            $codigo_nuevo = liberar_equipo($bd, $dispositivo_id, $hogar_id);
+            if ($codigo_nuevo !== null) {
+                avisar('exito', 'Desvinculaste el equipo. Su código de vinculación nuevo es ' . formato_codigo($codigo_nuevo)
+                    . ': anótalo y entrégaselo a quien lo vaya a usar. El código y el QR de la caja ya no sirven.');
             }
             redirigir('hogar.php?id=' . $hogar_id);
         } elseif ($accion === 'eliminar') {
@@ -167,10 +163,18 @@ try {
                 redirigir('hogar.php?id=' . $hogar_id);
             }
             mysqli_begin_transaction($bd);
-            consultar($bd, 'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL, desconectado = 0 WHERE hogar_id = ?', 'i', [$hogar_id]);
+            $codigos = [];
+            foreach (consultar_todas($bd, 'SELECT id, nombre FROM dispositivos WHERE hogar_id = ? ORDER BY nombre, id', 'i', [$hogar_id]) as $equipo_hogar) {
+                $codigo_nuevo = liberar_equipo($bd, (int) $equipo_hogar['id'], $hogar_id);
+                if ($codigo_nuevo !== null) {
+                    $codigos[] = $equipo_hogar['nombre'] . ': ' . formato_codigo($codigo_nuevo);
+                }
+            }
             consultar($bd, 'DELETE FROM hogares WHERE id = ?', 'i', [$hogar_id]);
             mysqli_commit($bd);
-            avisar('exito', 'Eliminaste el hogar. Sus equipos quedaron libres para vincularlos de nuevo.');
+            avisar('exito', 'Eliminaste el hogar.' . ($codigos
+                ? ' Sus equipos quedaron libres con códigos de vinculación nuevos (los de la caja ya no sirven). Anótalos: ' . implode(' · ', $codigos) . '.'
+                : ''));
             redirigir('panel.php');
         }
     }
@@ -248,7 +252,7 @@ encabezado($hogar['nombre'], $usuario, 'panel');
                         </span>
                     </div>
                     <?php if ($es_titular): ?>
-                    <form method="post" onsubmit="return confirm('¿Desvincular este equipo? Este hogar dejará de ver sus datos y el equipo quedará libre para que otra cuenta lo agregue con el código de su caja.');">
+                    <form method="post" onsubmit="return confirm('¿Desvincular este equipo? Este hogar dejará de ver sus datos y el equipo quedará libre con un código de vinculación nuevo, que verás al confirmar.');">
                         <?= campo_csrf() ?>
                         <input type="hidden" name="accion" value="desvincular">
                         <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
@@ -325,7 +329,7 @@ encabezado($hogar['nombre'], $usuario, 'panel');
         <?php if ($es_titular): ?>
         <section class="tarjeta tarjeta-peligro">
             <h2>Eliminar hogar</h2>
-            <p class="tenue">Se borran los datos del hogar y la lista de familiares. Los equipos quedan libres para vincularlos de nuevo.</p>
+            <p class="tenue">Se borran los datos del hogar y la lista de familiares. Los equipos quedan libres con códigos de vinculación nuevos, que verás al eliminarlo.</p>
             <form method="post" class="formulario">
                 <?= campo_csrf() ?>
                 <input type="hidden" name="accion" value="eliminar">

@@ -138,14 +138,22 @@ try {
     $bd = conectar_bd();
     $fila = consultar_fila(
         $bd,
-        'SELECT id, email, nombre, es_admin, google_id FROM usuarios WHERE google_id = ? OR email = ? ORDER BY (google_id = ?) DESC LIMIT 1',
+        'SELECT id, email, nombre, es_admin, google_id, correo_verificado FROM usuarios WHERE google_id = ? OR email = ? ORDER BY (google_id = ?) DESC LIMIT 1',
         'sss',
         [$google_id, $email, $google_id]
     );
 
     if ($fila) {
+        if (empty($fila['google_id']) && (int) $fila['correo_verificado'] !== 1) {
+            // La cuenta se creó con contraseña y nadie comprobó que el correo fuera de quien la creó.
+            // Unirla a Google dejaría entrar a esa persona a una cuenta que otro puede controlar
+            // (o al revés), así que se pide entrar con la contraseña.
+            registrar_error('google_auth', new RuntimeException('Google no se unió a la cuenta ' . $fila['id'] . ' (correo sin verificar)'));
+            avisar('error', 'Ya existe una cuenta con ' . $email . ' creada con contraseña. Por seguridad no la unimos a Google automáticamente: inicia sesión con tu contraseña.');
+            redirigir('login.php' . ($volver !== 'panel.php' ? '?volver=' . rawurlencode($volver) : ''));
+        }
         if (empty($fila['google_id'])) {
-            consultar($bd, 'UPDATE usuarios SET google_id = ?, ultimo_acceso = NOW() WHERE id = ?', 'si', [$google_id, $fila['id']]);
+            consultar($bd, 'UPDATE usuarios SET google_id = ?, correo_verificado = 1, ultimo_acceso = NOW() WHERE id = ?', 'si', [$google_id, $fila['id']]);
         } else {
             consultar($bd, 'UPDATE usuarios SET ultimo_acceso = NOW() WHERE id = ?', 'i', [$fila['id']]);
         }
@@ -163,7 +171,7 @@ try {
     $clave_azar = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
     consultar(
         $bd,
-        'INSERT INTO usuarios (email, clave_hash, nombre, google_id, ultimo_acceso) VALUES (?, ?, ?, ?, NOW())',
+        'INSERT INTO usuarios (email, clave_hash, nombre, google_id, correo_verificado, ultimo_acceso) VALUES (?, ?, ?, ?, 1, NOW())',
         'ssss',
         [$email, $clave_azar, $nombre, $google_id]
     );

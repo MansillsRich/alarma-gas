@@ -93,11 +93,13 @@ CREATE TABLE IF NOT EXISTS lecturas (
 -- El equipo solo monitorea: ya no hay llave de paso (versiones anteriores la guardaban)
 ALTER TABLE lecturas DROP COLUMN IF EXISTS valvula_cerrada;
 ALTER TABLE lecturas ADD COLUMN IF NOT EXISTS rssi SMALLINT NULL AFTER uptime_s;
+-- Para que bot.php borre rápido las lecturas antiguas (DIAS_LECTURAS)
+CREATE INDEX IF NOT EXISTS idx_lecturas_fecha ON lecturas (registrado_en);
 
 CREATE TABLE IF NOT EXISTS eventos (
     id               INT UNSIGNED     NOT NULL AUTO_INCREMENT,
     dispositivo      VARCHAR(50)      NOT NULL,
-    tipo             VARCHAR(30)      NOT NULL,           -- alarma, gas_normal, reinicio, desconexion, conexion
+    tipo             VARCHAR(30)      NOT NULL,           -- alarma, gas_normal, alarma_cortada, reinicio, desconexion, conexion
     detalle          VARCHAR(255)     NOT NULL,
     gas              SMALLINT UNSIGNED NULL,
     registrado_en    TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -188,6 +190,23 @@ CREATE TABLE IF NOT EXISTS passkeys (
     CONSTRAINT fk_passkeys_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Códigos de vinculación equivocados (para frenar a quien prueba códigos al azar)
+CREATE TABLE IF NOT EXISTS intentos_vinculacion (
+    id               INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    usuario_id       INT UNSIGNED     NOT NULL,
+    ip               VARCHAR(45)      NOT NULL,
+    creado_en        TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    INDEX idx_vinculacion_usuario (usuario_id, creado_en),
+    INDEX idx_vinculacion_ip (ip, creado_en)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Inicio de sesión con Google (OAuth 2.0 OpenID Connect)
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS google_id VARCHAR(80) NULL DEFAULT NULL;
 CREATE INDEX IF NOT EXISTS idx_usuarios_google ON usuarios (google_id);
+
+-- 1 cuando se comprobó que el correo es de la persona (hoy: cuentas que entraron con Google).
+-- google_auth.php no une Google a una cuenta con contraseña sin correo verificado: alguien
+-- pudo registrarla con el correo de otra persona para quedarse con su acceso.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_verificado TINYINT(1) NOT NULL DEFAULT 0;
+UPDATE usuarios SET correo_verificado = 1 WHERE google_id IS NOT NULL AND correo_verificado = 0;

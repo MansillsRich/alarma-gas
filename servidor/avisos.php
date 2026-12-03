@@ -308,7 +308,7 @@ function numero($valor)
 
 // Las alertas y su cierre llegan siempre a quien tenga Telegram conectado.
 // Los reinicios solo a quien activó los avisos informativos.
-const EVENTOS_SIEMPRE = ['alarma', 'gas_normal', 'desconexion', 'conexion'];
+const EVENTOS_SIEMPRE = ['alarma', 'gas_normal', 'alarma_cortada', 'desconexion', 'conexion'];
 
 // Pone en la cola los avisos de un evento para todos los miembros del hogar del equipo
 function avisar_evento($bd, $serial, $tipo, $datos = [])
@@ -346,6 +346,10 @@ function avisar_evento($bd, $serial, $tipo, $datos = [])
     } elseif ($tipo === 'gas_normal') {
         $duracion = isset($datos['minutos']) ? ' La alerta duró ' . $datos['minutos'] . ' min.' : '';
         $texto = '✅ <b>Gas normalizado</b> en ' . h($lugar) . " a las $hora." . $duracion;
+    } elseif ($tipo === 'alarma_cortada') {
+        $duracion = isset($datos['minutos']) ? ' (la alerta llevaba ' . $datos['minutos'] . ' min)' : '';
+        $texto = '⚠️ <b>Alerta sin confirmar</b> en ' . h($lugar) . ": el detector se reinició a las $hora durante una alerta de gas" . $duracion . '. '
+            . 'Está calentando el sensor unos 2 minutos y volverá a avisar si el gas sigue alto. Si hay alguien en casa, que revise.';
     } elseif ($tipo === 'reinicio') {
         $texto = '🔄 El detector de ' . h($lugar) . " se reinició a las $hora (posible corte de luz). Está calentando el sensor.";
     } elseif ($tipo === 'desconexion') {

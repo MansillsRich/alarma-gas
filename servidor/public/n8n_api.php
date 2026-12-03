@@ -56,8 +56,8 @@ try {
         $mapa_tipos = [
             'reinicio'    => ['reinicio'],
             'reinicios'   => ['reinicio'],
-            'alarma'      => ['alarma', 'gas_normal'],
-            'alertas'     => ['alarma', 'gas_normal'],
+            'alarma'      => ['alarma', 'gas_normal', 'alarma_cortada'],
+            'alertas'     => ['alarma', 'gas_normal', 'alarma_cortada'],
             'desconexion' => ['desconexion', 'conexion'],
             'cortes'      => ['desconexion', 'conexion'],
         ];

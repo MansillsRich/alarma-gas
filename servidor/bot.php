@@ -9,6 +9,7 @@
 //   3. Revisa si algún equipo dejó de enviar datos
 //   4. Manda el resumen diario a la hora que eligió cada persona
 //   5. Soporte en vivo: reenvía los mensajes de la web y devuelve las respuestas
+//   6. Una vez al día borra las lecturas de más de DIAS_LECTURAS días
 //
 //  Probarlo a mano:  php servidor/bot.php      (Ctrl+C para salir)
 //  Ver su registro:  sudo journalctl -u alarma-gas-bot -f
@@ -24,6 +25,7 @@ require_once __DIR__ . '/asistente.php';
 
 const MINUTOS_TOKEN = 30;           // vigencia del enlace de conexión
 const MAX_INTENTOS_ENVIO = 3;
+const MAX_LLAMADAS_POR_VUELTA = 3;  // el resto espera a la vuelta siguiente, después de Telegram
 
 function registro($texto)
 {
@@ -147,13 +149,21 @@ function enviar_pendientes($bd)
            AND ((canal = \'llamada\' AND creado_en < NOW() - INTERVAL 10 MINUTE)
              OR (canal = \'telegram\' AND creado_en < NOW() - INTERVAL 12 HOUR))'
     );
-    $filas = consultar_todas(
-        $bd,
-        'SELECT n.id, n.canal, n.texto, n.intentos, u.telefono, u.telegram_chat_id, u.telegram_usuario, u.id AS usuario_id
-         FROM notificaciones n JOIN usuarios u ON u.id = n.usuario_id
-         WHERE n.estado = \'pendiente\' AND n.enviar_desde <= NOW()
-         ORDER BY n.id LIMIT 20'
-    );
+    // Primero todos los mensajes de Telegram y después unas pocas llamadas: una llamada puede
+    // tardar hasta 20-30 s y no debe atrasar los mensajes de los demás familiares. Las llamadas
+    // que quedan se hacen en las vueltas siguientes del ciclo, después de revisar Telegram otra vez.
+    $pendientes = function ($canal, $limite) use ($bd) {
+        return consultar_todas(
+            $bd,
+            'SELECT n.id, n.canal, n.texto, n.intentos, u.telefono, u.telegram_chat_id, u.telegram_usuario, u.id AS usuario_id
+             FROM notificaciones n JOIN usuarios u ON u.id = n.usuario_id
+             WHERE n.estado = \'pendiente\' AND n.canal = ? AND n.enviar_desde <= NOW()
+             ORDER BY n.id LIMIT ?',
+            'si',
+            [$canal, $limite]
+        );
+    };
+    $filas = array_merge($pendientes('telegram', 20), $pendientes('llamada', MAX_LLAMADAS_POR_VUELTA));
     $usa_twilio = twilio_configurado();
     foreach ($filas as $fila) {
         $id = (int) $fila['id'];
@@ -336,6 +346,34 @@ function enviar_resumenes($bd)
 }
 
 // ---------------------------------------------------------------------
+//  6. Limpieza de lecturas antiguas
+// ---------------------------------------------------------------------
+
+// Borra las lecturas de más de DIAS_LECTURAS días en tandas pequeñas, para no bloquear la
+// tabla ni atrasar los avisos. Devuelve true si terminó, false si quedan filas por borrar.
+function limpiar_lecturas_antiguas($bd)
+{
+    $total = 0;
+    for ($tanda = 0; $tanda < 20; $tanda++) {
+        $borradas = consultar(
+            $bd,
+            'DELETE FROM lecturas WHERE registrado_en < NOW() - INTERVAL ? DAY ORDER BY registrado_en LIMIT 5000',
+            'i',
+            [DIAS_LECTURAS]
+        );
+        $total += $borradas;
+        if ($borradas < 5000) {
+            if ($total > 0) {
+                registro("limpieza: $total lecturas de más de " . DIAS_LECTURAS . ' días borradas');
+            }
+            return true;
+        }
+    }
+    registro("limpieza: $total lecturas borradas, quedan más (sigue en un minuto)");
+    return false;
+}
+
+// ---------------------------------------------------------------------
 //  Ciclo principal
 // ---------------------------------------------------------------------
 
@@ -355,6 +393,7 @@ $bd = null;
 $offset = 0;
 $ultima_revision = 0;
 $ultimo_resumen = 0;
+$proxima_limpieza = 0;
 
 while (true) {
     try {
@@ -394,6 +433,10 @@ while (true) {
         if (telegram_configurado() && time() - $ultimo_resumen >= 60) {
             enviar_resumenes($bd);
             $ultimo_resumen = time();
+        }
+        if (time() >= $proxima_limpieza) {
+            // Una vez al día; si quedó trabajo pendiente, sigue en un minuto
+            $proxima_limpieza = time() + (limpiar_lecturas_antiguas($bd) ? 86400 : 60);
         }
     } catch (Throwable $error) {
         registro('Error: ' . $error->getMessage());

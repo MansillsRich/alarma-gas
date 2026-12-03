@@ -30,8 +30,14 @@ try {
     $hogar_nuevo = texto_formulario('hogar_nuevo', 80);
     $nombre = texto_formulario('nombre', 60);
 
+    $bloqueado = ($desde_qr || es_post()) && vinculacion_bloqueada($bd, $usuario['id']);
+    $mensaje_bloqueo = 'Escribiste demasiados códigos que no existen. Espera ' . MINUTOS_BLOQUEO
+        . ' minutos y revisa bien la etiqueta de la caja antes de volver a intentarlo.';
+
     // Al llegar desde el QR se revisa el código de inmediato, antes de llenar el resto
-    if ($desde_qr) {
+    if ($desde_qr && $bloqueado) {
+        $errores[] = $mensaje_bloqueo;
+    } elseif ($desde_qr) {
         $codigo = normalizar_codigo($codigo_texto);
         $equipo = strlen($codigo) === 8
             ? consultar_fila(
@@ -44,6 +50,9 @@ try {
             )
             : null;
         if (!$equipo) {
+            if (strlen($codigo) === 8) {
+                registrar_vinculacion_fallida($bd, $usuario['id']);
+            }
             $errores[] = 'Ese código QR no corresponde a ningún equipo. Revisa que sea la etiqueta del detector o escribe el código a mano.';
         } elseif ($equipo['hogar_id'] !== null && $equipo['mi_rol'] !== null) {
             avisar('info', 'Este equipo ya está en tu hogar "' . $equipo['hogar_nombre'] . '".');
@@ -57,6 +66,9 @@ try {
 
     if (es_post()) {
         verificar_csrf();
+        if ($bloqueado) {
+            $errores[] = $mensaje_bloqueo;
+        }
         $codigo = normalizar_codigo($codigo_texto);
         $crear_hogar = $hogar_elegido === 'nuevo';
 
@@ -77,6 +89,7 @@ try {
         if (!$errores) {
             $equipo = consultar_fila($bd, 'SELECT id, hogar_id FROM dispositivos WHERE codigo_vinculacion = ?', 's', [$codigo]);
             if (!$equipo) {
+                registrar_vinculacion_fallida($bd, $usuario['id']);
                 $errores[] = 'No encontramos un equipo con ese código. Revisa la etiqueta de la caja.';
             } elseif ($equipo['hogar_id'] !== null) {
                 $errores[] = 'Ese equipo ya está vinculado a un hogar. Si es tuyo, desvincúlalo primero desde ese hogar.';

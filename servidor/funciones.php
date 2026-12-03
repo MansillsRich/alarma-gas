@@ -74,6 +74,9 @@ if (!defined('URL_PUBLICA')) {
 if (!defined('MINUTOS_DESCONEXION')) {
     define('MINUTOS_DESCONEXION', 5);    // sin datos por este tiempo -> aviso de desconexión
 }
+if (!defined('DIAS_LECTURAS')) {
+    define('DIAS_LECTURAS', 30);         // bot.php borra las lecturas más antiguas que esto (eventos y avisos se conservan)
+}
 if (!defined('SOPORTE_CHAT_ID')) {
     define('SOPORTE_CHAT_ID', 0);        // chat de Telegram que atiende el soporte en vivo (0 = apagado)
 }
@@ -254,6 +257,33 @@ function codigo_aleatorio($largo)
         $codigo .= $alfabeto[random_int(0, strlen($alfabeto) - 1)];
     }
     return $codigo;
+}
+
+// Saca un equipo de su hogar y le da un código de vinculación nuevo, para que el código
+// (y el QR) de la caja que tenía el dueño anterior ya no sirva para reclamarlo.
+// $hogar_id: solo lo libera si está en ese hogar; null: lo libera esté donde esté.
+// Devuelve el código nuevo, o null si el equipo no estaba vinculado (o no en ese hogar).
+function liberar_equipo($bd, $dispositivo_id, $hogar_id = null)
+{
+    for ($intento = 0; $intento < 5; $intento++) {
+        $codigo = codigo_aleatorio(8);
+        try {
+            $liberados = consultar(
+                $bd,
+                'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL, desconectado = 0,
+                        codigo_vinculacion = ?
+                 WHERE id = ? AND hogar_id IS NOT NULL AND (? IS NULL OR hogar_id = ?)',
+                'siii',
+                [$codigo, $dispositivo_id, $hogar_id, $hogar_id]
+            );
+            return $liberados === 1 ? $codigo : null;
+        } catch (mysqli_sql_exception $error) {
+            if ($error->getCode() !== 1062) {      // 1062 = el código aleatorio ya existía
+                throw $error;
+            }
+        }
+    }
+    throw new RuntimeException('No se pudo generar un código de vinculación único.');
 }
 
 // "ab12cd34" -> "AB12-CD34"
