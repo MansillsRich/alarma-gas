@@ -382,7 +382,7 @@
     function actualizarEventos(eventos) {
         var lista = $('eventos');
         var iconos = {
-            alarma: 'i-peligro', gas_normal: 'i-ok', reinicio: 'i-reinicio',
+            alarma: 'i-peligro', gas_normal: 'i-ok', alarma_cortada: 'i-reinicio', reinicio: 'i-reinicio',
             desconexion: 'i-sin-senal', conexion: 'i-ok'
         };
         while (lista.firstChild) { lista.removeChild(lista.firstChild); }

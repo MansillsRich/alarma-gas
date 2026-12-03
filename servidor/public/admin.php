@@ -66,14 +66,10 @@ try {
         } elseif ($accion === 'liberar') {
             // Quita el equipo de su hogar (por ejemplo, para entregarlo a otra persona)
             $dispositivo_id = (int) ($_POST['dispositivo_id'] ?? 0);
-            $liberados = consultar(
-                $bd,
-                'UPDATE dispositivos SET hogar_id = NULL, nombre = NULL, vinculado_en = NULL, desconectado = 0 WHERE id = ? AND hogar_id IS NOT NULL',
-                'i',
-                [$dispositivo_id]
-            );
-            if ($liberados === 1) {
-                avisar('exito', 'El equipo quedó libre para vincularlo a otra cuenta.');
+            $codigo_nuevo = liberar_equipo($bd, $dispositivo_id);
+            if ($codigo_nuevo !== null) {
+                avisar('exito', 'El equipo quedó libre con el código de vinculación nuevo ' . formato_codigo($codigo_nuevo)
+                    . '. Imprime su etiqueta nueva: la de la caja ya no sirve.');
             }
             redirigir('admin.php');
         }
@@ -165,7 +161,7 @@ encabezado('Equipos', $usuario, 'admin');
                         <div class="acciones-tabla">
                             <a href="etiqueta.php?id=<?= (int) $equipo['id'] ?>" target="_blank" rel="noopener">Etiqueta QR</a>
                             <?php if ($equipo['hogar_id'] !== null): ?>
-                            <form method="post" onsubmit="return confirm('¿Liberar este equipo? Su hogar actual dejará de verlo y quedará disponible para otra cuenta.');">
+                            <form method="post" onsubmit="return confirm('¿Liberar este equipo? Su hogar actual dejará de verlo y quedará disponible para otra cuenta con un código de vinculación nuevo (habrá que imprimir su etiqueta otra vez).');">
                                 <?= campo_csrf() ?>
                                 <input type="hidden" name="accion" value="liberar">
                                 <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">

@@ -109,6 +109,11 @@ try {
     if ($reinicio) {
         // Tras un reinicio el MQ-2 vuelve a calentar, así que no se comparan alertas con el estado anterior.
         $eventos[] = ['reinicio', 'El equipo se reinició (posible corte de luz o desconexión).'];
+        if ($alarma_antes === 1) {
+            // La alerta en curso se corta con el reinicio: se cierra aquí para que no quede abierta
+            // para siempre. Si el gas sigue alto, el equipo vuelve a alertar al terminar de calentar.
+            $eventos[] = ['alarma_cortada', 'El equipo se reinició durante una alerta de gas. Si el gas sigue alto, volverá a alertar al terminar el calentamiento.'];
+        }
     } elseif ($alarma === 1 && $alarma_antes === 0) {
         $eventos[] = ['alarma', 'Gas sobre el umbral (lectura ' . number_format($gas, 0, ',', '.')
             . ', umbral ' . number_format($umbral, 0, ',', '.') . ').'];
@@ -130,7 +135,7 @@ try {
                 [$serial, $minutos_espera_llamada]
             );
             $datos_aviso['sin_llamada'] = (int) $reciente['n'] > 0;
-        } elseif ($tipo === 'gas_normal') {
+        } elseif ($tipo === 'gas_normal' || $tipo === 'alarma_cortada') {
             $inicio = consultar_fila(
                 $bd,
                 'SELECT TIMESTAMPDIFF(MINUTE, registrado_en, NOW()) AS minutos FROM eventos

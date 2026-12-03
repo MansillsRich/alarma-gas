@@ -93,7 +93,7 @@ function texto_eventos_usuario($bd, $usuario_id, $tipos = null, $limite = 5, $ti
         if ($tipos === ['reinicio']) {
             return "🔄 <b>" . h($titulo) . "</b>\nNo se han registrado reinicios en tus detectores desde que fueron activados.";
         }
-        if ($tipos === ['alarma', 'gas_normal']) {
+        if ($tipos === ['alarma', 'gas_normal', 'alarma_cortada']) {
             return "✅ <b>" . h($titulo) . "</b>\nExcelente noticia: no hay alertas de gas registradas en tus detectores.";
         }
         return "📋 <b>" . h($titulo) . "</b>\nNo hay registros de este tipo todavía.";
@@ -102,6 +102,7 @@ function texto_eventos_usuario($bd, $usuario_id, $tipos = null, $limite = 5, $ti
     $iconos = [
         'alarma'      => '🚨',
         'gas_normal'  => '✅',
+        'alarma_cortada' => '⚠️',
         'reinicio'    => '🔄',
         'desconexion' => '📵',
         'conexion'    => '📶',
@@ -242,7 +243,7 @@ function responder_consulta_asistente($bd, $usuario_id, $texto, $origen = 'web')
     }
     if ($primera === '/alertas' || $primera === '/fugas') {
         $n = $resto !== '' ? extraer_limite_consulta($resto, 5, 20) : 5;
-        return texto_eventos_usuario($bd, $usuario_id, ['alarma', 'gas_normal'], $n, "Últimas $n alertas de gas");
+        return texto_eventos_usuario($bd, $usuario_id, ['alarma', 'gas_normal', 'alarma_cortada'], $n, "Últimas $n alertas de gas");
     }
     if ($primera === '/cortes' || $primera === '/desconexiones') {
         $n = $resto !== '' ? extraer_limite_consulta($resto, 5, 20) : 5;
@@ -275,7 +276,7 @@ function responder_consulta_asistente($bd, $usuario_id, $texto, $origen = 'web')
         return texto_eventos_usuario($bd, $usuario_id, ['reinicio'], $limite, "Últimos $limite registros de reinicio");
     }
     if (preg_match('/(alerta|alarma|fuga|peligro)/u', $minus) === 1) {
-        return texto_eventos_usuario($bd, $usuario_id, ['alarma', 'gas_normal'], $limite, "Últimas $limite alertas de gas");
+        return texto_eventos_usuario($bd, $usuario_id, ['alarma', 'gas_normal', 'alarma_cortada'], $limite, "Últimas $limite alertas de gas");
     }
     if (preg_match('/(desconex|sin conex|corte|ca[ií]da|wifi|internet)/u', $minus) === 1) {
         return texto_eventos_usuario($bd, $usuario_id, ['desconexion', 'conexion'], $limite, "Últimos $limite registros de conexión");

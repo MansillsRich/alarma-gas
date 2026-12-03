@@ -796,7 +796,8 @@ summary:focus-visible {
 .evento[data-tipo="alarma"] .icono { stroke: var(--critico); }
 .evento[data-tipo="gas_normal"] .icono,
 .evento[data-tipo="conexion"] .icono { stroke: var(--ok); }
-.evento[data-tipo="desconexion"] .icono { stroke: var(--serio); }
+.evento[data-tipo="desconexion"] .icono,
+.evento[data-tipo="alarma_cortada"] .icono { stroke: var(--serio); }
 .evento-hora { color: var(--tenue); font-size: 0.88rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .evento-detalle { grid-column: 2; font-weight: 700; overflow-wrap: anywhere; }
 .eventos-vacio { color: var(--tenue); margin-top: 10px; }

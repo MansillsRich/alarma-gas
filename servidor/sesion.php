@@ -320,6 +320,32 @@ function registrar_intento_fallido($bd, $email)
     consultar($bd, 'DELETE FROM intentos_login WHERE creado_en < NOW() - INTERVAL 1 DAY');
 }
 
+// ---------- Límite de códigos de vinculación equivocados ----------
+
+const MAX_INTENTOS_VINCULAR = 10;        // por cuenta, cada MINUTOS_BLOQUEO minutos
+const MAX_INTENTOS_VINCULAR_IP = 30;     // por IP (varias cuentas desde la misma red)
+
+function vinculacion_bloqueada($bd, $usuario_id)
+{
+    $fila = consultar_fila(
+        $bd,
+        'SELECT SUM(usuario_id = ?) AS por_cuenta, SUM(ip = ?) AS por_ip
+         FROM intentos_vinculacion
+         WHERE creado_en >= NOW() - INTERVAL ' . MINUTOS_BLOQUEO . ' MINUTE
+           AND (usuario_id = ? OR ip = ?)',
+        'isis',
+        [$usuario_id, ip_cliente(), $usuario_id, ip_cliente()]
+    );
+    return (int) ($fila['por_cuenta'] ?? 0) >= MAX_INTENTOS_VINCULAR
+        || (int) ($fila['por_ip'] ?? 0) >= MAX_INTENTOS_VINCULAR_IP;
+}
+
+function registrar_vinculacion_fallida($bd, $usuario_id)
+{
+    consultar($bd, 'INSERT INTO intentos_vinculacion (usuario_id, ip) VALUES (?, ?)', 'is', [$usuario_id, ip_cliente()]);
+    consultar($bd, 'DELETE FROM intentos_vinculacion WHERE creado_en < NOW() - INTERVAL 1 DAY');
+}
+
 function limpiar_intentos($bd, $email)
 {
     consultar($bd, 'DELETE FROM intentos_login WHERE email = ?', 's', [$email]);
