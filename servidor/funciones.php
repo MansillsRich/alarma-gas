@@ -29,6 +29,9 @@ if (!defined('REGISTRO_ABIERTO')) {
 if (!defined('ZONA_HORARIA')) {
     define('ZONA_HORARIA', 'America/Santiago');
 }
+if (!defined('MAX_MIEMBROS_HOGAR')) {
+    define('MAX_MIEMBROS_HOGAR', 5);
+}
 date_default_timezone_set(ZONA_HORARIA);
 
 // Telegram y llamadas (los configura servidor/telegram.sh)

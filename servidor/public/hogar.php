@@ -130,9 +130,19 @@ try {
             } elseif (rol_en_hogar($bd, (int) $invitado['id'], $hogar_id) !== null) {
                 $errores_invitar[] = $invitado['nombre'] . ' ya es parte de este hogar.';
             } else {
-                consultar($bd, 'INSERT INTO miembros_hogar (hogar_id, usuario_id, rol) VALUES (?, ?, \'familiar\')', 'ii', [$hogar_id, $invitado['id']]);
-                avisar('exito', 'Agregaste a ' . $invitado['nombre'] . '. Ya puede ver este hogar desde su cuenta.');
-                redirigir('hogar.php?id=' . $hogar_id);
+                // Bloquear la fila del hogar evita que dos invitaciones simultáneas pasen el límite
+                mysqli_begin_transaction($bd);
+                consultar_fila($bd, 'SELECT id FROM hogares WHERE id = ? FOR UPDATE', 'i', [$hogar_id]);
+                $cantidad = (int) consultar_fila($bd, 'SELECT COUNT(*) AS n FROM miembros_hogar WHERE hogar_id = ?', 'i', [$hogar_id])['n'];
+                if ($cantidad >= MAX_MIEMBROS_HOGAR) {
+                    mysqli_rollback($bd);
+                    $errores_invitar[] = 'Este hogar ya tiene el máximo de ' . MAX_MIEMBROS_HOGAR . ' personas. Quita a alguien para agregar a otra.';
+                } else {
+                    consultar($bd, 'INSERT INTO miembros_hogar (hogar_id, usuario_id, rol) VALUES (?, ?, \'familiar\')', 'ii', [$hogar_id, $invitado['id']]);
+                    mysqli_commit($bd);
+                    avisar('exito', 'Agregaste a ' . $invitado['nombre'] . '. Ya puede ver este hogar desde su cuenta.');
+                    redirigir('hogar.php?id=' . $hogar_id);
+                }
             }
         } elseif ($accion === 'quitar') {
             $otro = (int) ($_POST['usuario_id'] ?? 0);
@@ -277,6 +287,7 @@ encabezado($hogar['nombre'], $usuario, 'panel');
 
         <section class="tarjeta">
             <h2>Familia</h2>
+            <p class="tenue"><?= count($miembros) ?> de <?= MAX_MIEMBROS_HOGAR ?> personas</p>
             <ul class="lista-filas">
             <?php foreach ($miembros as $miembro):
                 $canales_miembro = [];
@@ -306,7 +317,10 @@ encabezado($hogar['nombre'], $usuario, 'panel');
             <?php endforeach; ?>
             </ul>
 
-            <?php if ($es_titular): ?>
+            <?php if ($es_titular && count($miembros) >= MAX_MIEMBROS_HOGAR): ?>
+            <?php errores_formulario($errores_invitar); ?>
+            <p class="tenue">El hogar llegó al máximo de <?= MAX_MIEMBROS_HOGAR ?> personas. Para agregar a alguien, primero quita a otra persona.</p>
+            <?php elseif ($es_titular): ?>
             <h3>Agregar un familiar</h3>
             <p class="tenue">Primero debe crear su cuenta. Podrá ver el estado del hogar, pero no hacer cambios.</p>
             <?php errores_formulario($errores_invitar); ?>
