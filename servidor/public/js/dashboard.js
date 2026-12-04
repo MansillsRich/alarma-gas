@@ -57,9 +57,9 @@
         var ns = 'http://www.w3.org/2000/svg';
 
         var etiquetas = [
-            { valor: 0, texto: 'Limpio' },
-            { valor: umbral, texto: 'Alerta' },
-            { valor: MEDIDOR.maximo, texto: 'Máx.' }
+            { valor: 0, texto: 'Limpio 0' },
+            { valor: umbral, texto: 'Alerta ' + formatoEntero.format(umbral) },
+            { valor: MEDIDOR.maximo, texto: 'Máx. ' + formatoEntero.format(MEDIDOR.maximo) }
         ];
 
         etiquetas.forEach(function (item) {
@@ -113,7 +113,8 @@
         if (gas === null) {
             arco.setAttribute('d', '');
             $('medidor-aguja').style.transform = 'rotate(' + MEDIDOR.inicio + 'deg)';
-            $('medidor-valor').textContent = '–';
+            $('medidor-numero').textContent = '–';
+        $('medidor-valor').textContent = '–';
             $('medidor-unidad').textContent = 'sin datos aún';
             figMedidor.dataset.alerta = 'no';
             figMedidor.dataset.nivel = 'normal';
@@ -128,6 +129,7 @@
             arco.setAttribute('d', caminoArco(MEDIDOR.inicio, anguloDe(gas), MEDIDOR.r));
         }
         $('medidor-aguja').style.transform = 'rotate(' + anguloDe(gas) + 'deg)';
+        $('medidor-numero').textContent = formatoEntero.format(gas);
 
         var enPeligro = Boolean(alarmaActiva) || gas >= umbral;
         var enPrecaucion = !enPeligro && gas >= Math.round(umbral * 0.65);

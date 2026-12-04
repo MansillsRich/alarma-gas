@@ -101,8 +101,9 @@ encabezado($equipo['nombre'] . ' · ' . $equipo['hogar_nombre'], $usuario, 'pane
                 <path d="M121.5 118 L125 34 L128.5 118 Z"/>
             </g>
             <circle cx="125" cy="118" r="8.5" class="medidor-eje"/>
-            <text id="medidor-valor" class="medidor-valor" x="125" y="160" text-anchor="middle">–</text>
-            <text id="medidor-unidad" class="medidor-unidad" x="125" y="183" text-anchor="middle">esperando datos</text>
+            <text id="medidor-numero" class="medidor-numero" x="125" y="145" text-anchor="middle">–</text>
+            <text id="medidor-valor" class="medidor-valor" x="125" y="168" text-anchor="middle">–</text>
+            <text id="medidor-unidad" class="medidor-unidad" x="125" y="190" text-anchor="middle">esperando datos</text>
         </svg>
 
         <div class="medidor-zonas-leyenda" aria-hidden="true">
