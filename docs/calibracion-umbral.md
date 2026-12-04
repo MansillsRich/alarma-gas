@@ -41,7 +41,7 @@ La lógica del firmware y del servidor no cambia: la ESP32 envía su umbral en c
 | `ff5cb1d` | 1.500 / 150 | Provisorio, basado en rangos típicos del MQ-2 (sin placa) |
 | `319bf65` | **700 / 150** | Calibrado con mediciones reales |
 
-Estado: subido a la rama `test_jorge` en GitHub. Falta el merge a `main` para que llegue a producción.
+Estado: **integrado en `main` y desplegado en producción** en [https://gassafe.duckdns.org](https://gassafe.duckdns.org).
 
 ## Rangos resultantes
 
@@ -53,11 +53,9 @@ Estado: subido a la rama `test_jorge` en GitHub. Falta el merge a `main` para qu
 
 Durante los primeros **120 s** después de encender, el sensor se calienta y no genera alarmas. La lectura es la del ADC de 12 bits de la ESP32 y **no corresponde a ppm**.
 
-## Pendiente
+## Verificación posterior
 
-1. Cargar `GAS_UMBRAL 700` en el `config.h` de la placa y volver a cargar el firmware.
-2. Dejarlo 10–15 min en aire limpio y confirmar que no suena la alarma.
-3. Repetir la prueba a 20 cm y confirmar que suena y que se apaga sola.
-4. Probarlo con uso normal de cocina: con un umbral sensible, el humo o el alcohol podrían activarlo.
+- **Completado en hardware real:** `GAS_UMBRAL 700` y `GAS_HISTERESIS 150` ya están cargados en la placa ESP32 y validados en las pruebas funcionales **`[T1]`** (operación en aire limpio sin falsas alarmas) y **`[T2]`** (detección de gas a ~20 cm, activación de alerta y normalización automática bajo `550`). Ver detalle en [`docs/pruebas-funcionales.md`](pruebas-funcionales.md) y en el tablero [RJP- GasSafe](https://trello.com/b/gCvgNjiK/rjp-gassafe).
+- **Validación futura:** **`[T7]`** prueba prolongada en cocina real con cocción normal (para confirmar que humo o vapores cotidianos no generen falsas alarmas con el umbral calibrado).
 
-Instalación: con gas licuado, a ~30 cm del suelo; con gas natural, a ~30 cm del techo. No ponerlo justo sobre quemadores u horno.
+Instalación recomendada: con gas licuado, a ~30 cm del suelo; con gas natural, a ~30 cm del techo. No ponerlo justo sobre quemadores u horno.

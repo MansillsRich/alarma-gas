@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .bg { fill: #f8fafc; }
+      .title { font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13px; fill: #475569; }
+      .box-esp { fill: #1e293b; stroke: #0f172a; stroke-width: 2; rx: 10; }
+      .box-sensor { fill: #1d4ed8; stroke: #1e3a8a; stroke-width: 2; rx: 8; }
+      .box-dht { fill: #0369a1; stroke: #0c4a6e; stroke-width: 2; rx: 8; }
+      .box-buzzer { fill: #0f172a; stroke: #334155; stroke-width: 2; }
+      .box-proto { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; rx: 6; }
+      .box-usb { fill: #fff7ed; stroke: #f97316; stroke-width: 2; rx: 8; }
+      .label-white { font-size: 14px; font-weight: 700; fill: #ffffff; }
+      .label-sub { font-size: 11px; fill: #cbd5e1; }
+      .pin-text { font-size: 11px; font-weight: 600; fill: #e2e8f0; }
+      .pin-dark { font-size: 11px; font-weight: 600; fill: #334155; }
+      .wire-vcc { stroke: #dc2626; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-gnd { stroke: #1e293b; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-mq2 { stroke: #ea580c; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-dht { stroke: #16a34a; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-buz { stroke: #7c3aed; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .legend-box { fill: #ffffff; stroke: #e2e8f0; stroke-width: 1.5; rx: 8; }
+      .legend-title { font-size: 12px; font-weight: 700; fill: #0f172a; }
+      .legend-text { font-size: 11.5px; fill: #334155; }
+    </style>
+  </defs>
+
+  <!-- Fondo -->
+  <rect class="bg" x="0" y="0" width="960" height="540" rx="12"/>
+
+  <!-- Encabezado -->
+  <text class="title" x="32" y="40">Diagrama de conexiones — Prototipo GasSafe (ESP32)</text>
+  <text class="subtitle" x="32" y="60">Versión evaluada E3 · MQ-2 (GPIO36/SP), DHT11 (GPIO4/G4) y Buzzer local (GPIO19/G19)</text>
+
+  <!-- Cables (detrás de nodos) -->
+  <!-- 3V3 desde ESP32 a línea + protoboard y a DHT11 + -->
+  <path class="wire-vcc" d="M 380 155 L 330 155 L 330 285 L 250 285"/>
+  <path class="wire-vcc" d="M 330 155 L 330 95 L 650 95 L 650 325 L 705 325"/>
+  <!-- Protoboard + a MQ-2 VCC -->
+  <path class="wire-vcc" d="M 105 285 L 105 230"/>
+
+  <!-- GND desde ESP32 izq a línea - protoboard -->
+  <path class="wire-gnd" d="M 380 355 L 310 355 L 310 310 L 250 310"/>
+  <!-- Protoboard - a MQ-2 GND -->
+  <path class="wire-gnd" d="M 145 310 L 145 230"/>
+  <!-- GND desde ESP32 der a Buzzer - y DHT11 - -->
+  <path class="wire-gnd" d="M 580 155 L 630 155 L 630 205 L 725 205"/>
+  <path class="wire-gnd" d="M 630 205 L 630 355 L 705 355"/>
+
+  <!-- MQ-2 AO a ESP32 SP (GPIO36) -->
+  <path class="wire-mq2" d="M 215 230 L 215 258 L 355 258 L 355 190 L 380 190"/>
+
+  <!-- Buzzer + a ESP32 G19 (GPIO19) -->
+  <path class="wire-buz" d="M 580 245 L 665 245 L 665 235 L 725 235"/>
+
+  <!-- DHT11 out a ESP32 G4 (GPIO4) -->
+  <path class="wire-dht" d="M 580 335 L 615 335 L 615 385 L 705 385"/>
+
+  <!-- USB 5V a ESP32 -->
+  <path stroke="#f97316" stroke-width="4" fill="none" d="M 480 415 L 480 455"/>
+
+  <!-- Módulo MQ-2 -->
+  <rect class="box-sensor" x="70" y="115" width="175" height="115"/>
+  <circle cx="157" cy="158" r="24" fill="#93c5fd" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="157" cy="158" r="14" fill="#1e3a8a" stroke="#dbeafe" stroke-width="1.5"/>
+  <text class="label-white" x="157" y="198" text-anchor="middle">Módulo MQ-2</text>
+  <text class="pin-text" x="105" y="220" text-anchor="middle">VCC</text>
+  <text class="pin-text" x="145" y="220" text-anchor="middle">GND</text>
+  <text class="pin-text" x="180" y="220" text-anchor="middle" fill="#94a3b8">DO*</text>
+  <text class="pin-text" x="215" y="220" text-anchor="middle">AO</text>
+  <!-- Marca DO sin conexión -->
+  <text x="180" y="246" text-anchor="middle" font-size="10" fill="#64748b">sin conexión</text>
+
+  <!-- Protoboard (reparto 3,3 V y GND) -->
+  <rect class="box-proto" x="70" y="268" width="180" height="68"/>
+  <line x1="82" y1="285" x2="238" y2="285" stroke="#ef4444" stroke-width="2" stroke-dasharray="4 4"/>
+  <line x1="82" y1="310" x2="238" y2="310" stroke="#334155" stroke-width="2" stroke-dasharray="4 4"/>
+  <text class="pin-dark" x="76" y="289" fill="#dc2626">+</text>
+  <text class="pin-dark" x="76" y="314">-</text>
+  <text x="160" y="330" text-anchor="middle" font-size="10.5" fill="#64748b">Protoboard (reparto 3,3 V / GND)</text>
+
+  <!-- Placa ESP32 DevKit (38 pines) -->
+  <rect class="box-esp" x="380" y="115" width="200" height="300"/>
+  <rect x="420" y="130" width="120" height="60" rx="4" fill="#334155" stroke="#475569"/>
+  <text class="label-white" x="480" y="158" text-anchor="middle">ESP32</text>
+  <text class="label-sub" x="480" y="175" text-anchor="middle">DevKit 38 pines · WiFi</text>
+
+  <!-- Pines izquierda ESP32 -->
+  <circle cx="390" cy="155" r="5" fill="#dc2626" stroke="#fff" stroke-width="1.2"/>
+  <text class="pin-text" x="402" y="159">3V3 (3,3 V)</text>
+
+  <circle cx="390" cy="190" r="5" fill="#ea580c" stroke="#fff" stroke-width="1.2"/>
+  <text class="pin-text" x="402" y="194">SP (GPIO36 · ADC1)</text>
+
+  <circle cx="390" cy="355" r="5" fill="#475569" stroke="#fff" stroke-width="1.2"/>
+  <text class="pin-text" x="402" y="359">GND</text>
+
+  <!-- Pines derecha ESP32 -->
+  <circle cx="570" cy="155" r="5" fill="#475569" stroke="#fff" stroke-width="1.2"/>
+  <text class="pin-text" x="558" y="159" text-anchor="end">GND</text>
+
+  <circle cx="570" cy="245" r="5" fill="#7c3aed" stroke="#fff" stroke-width="1.2"/>
+  <text class="pin-text" x="558" y="249" text-anchor="end">G19 (GPIO19)</text>
+
+  <circle cx="570" cy="335" r="5" fill="#16a34a" stroke="#fff" stroke-width="1.2"/>
+  <text class="pin-text" x="558" y="339" text-anchor="end">G4 (GPIO4)</text>
+
+  <!-- Puerto micro USB -->
+  <rect x="456" y="403" width="48" height="16" rx="3" fill="#94a3b8"/>
+  <text x="480" y="396" text-anchor="middle" font-size="10" fill="#cbd5e1">micro USB</text>
+
+  <!-- Cargador USB 5V -->
+  <rect class="box-usb" x="390" y="455" width="180" height="52"/>
+  <text x="480" y="477" text-anchor="middle" font-size="13" font-weight="700" fill="#c2410c">Cargador USB 5 V / 2 A</text>
+  <text x="480" y="495" text-anchor="middle" font-size="11" fill="#9a3412">Regulador interno entrega 3,3 V</text>
+
+  <!-- Buzzer local -->
+  <circle class="box-buzzer" cx="775" cy="220" r="46"/>
+  <circle cx="775" cy="220" r="10" fill="#334155"/>
+  <text class="label-white" x="775" y="195" text-anchor="middle">Buzzer</text>
+  <text class="label-sub" x="775" y="250" text-anchor="middle">Alarma local</text>
+  <text x="716" y="209" text-anchor="end" font-size="12" font-weight="700" fill="#0f172a">−</text>
+  <text x="716" y="239" text-anchor="end" font-size="12" font-weight="700" fill="#7c3aed">+</text>
+
+  <!-- Módulo DHT11 -->
+  <rect class="box-dht" x="705" y="305" width="155" height="100"/>
+  <rect x="752" y="320" width="90" height="44" rx="4" fill="#38bdf8" stroke="#e0f2fe"/>
+  <text class="label-white" x="797" y="388" text-anchor="middle">Módulo DHT11</text>
+  <text class="pin-text" x="716" y="329">+</text>
+  <text class="pin-text" x="716" y="359">−</text>
+  <text class="pin-text" x="716" y="389">out</text>
+
+  <!-- Etiqueta 3,3 V arriba -->
+  <rect x="455" y="83" width="46" height="22" rx="4" fill="#fee2e2" stroke="#dc2626"/>
+  <text x="478" y="98" text-anchor="middle" font-size="11" font-weight="700" fill="#b91c1c">3,3 V</text>
+
+  <!-- Leyenda inferior izquierda -->
+  <rect class="legend-box" x="32" y="370" width="310" height="142"/>
+  <text class="legend-title" x="48" y="392">Resumen de señales</text>
+
+  <line class="wire-vcc" x1="48" y1="412" x2="76" y2="412"/>
+  <text class="legend-text" x="86" y="416">3,3 V: ESP32 3V3 → MQ-2 VCC y DHT11 +</text>
+
+  <line class="wire-gnd" x1="48" y1="434" x2="76" y2="434"/>
+  <text class="legend-text" x="86" y="438">GND: Tierra común (MQ-2, DHT11 y Buzzer)</text>
+
+  <line class="wire-mq2" x1="48" y1="456" x2="76" y2="456"/>
+  <text class="legend-text" x="86" y="460">MQ-2 AO → ESP32 SP (GPIO36, ADC1)</text>
+
+  <line class="wire-dht" x1="48" y1="478" x2="76" y2="478"/>
+  <text class="legend-text" x="86" y="482">DHT11 out → ESP32 G4 (GPIO4, digital)</text>
+
+  <line class="wire-buz" x1="48" y1="500" x2="76" y2="500"/>
+  <text class="legend-text" x="86" y="504">Buzzer + → ESP32 G19 (GPIO19, PWM/digital)</text>
+
+  <!-- Nota derecha inferior -->
+  <rect class="legend-box" x="620" y="430" width="308" height="82"/>
+  <text class="legend-title" x="636" y="452">Notas técnicas</text>
+  <text class="legend-text" x="636" y="472">• GPIO36 pertenece a ADC1 (funciona con WiFi activo).</text>
+  <text class="legend-text" x="636" y="490">• MQ-2 DO queda libre: umbral (700) se evalúa en software.</text>
+  <text class="legend-text" x="636" y="506">• A 3,3 V no se requiere divisor de voltaje en AO.</text>
+</svg>

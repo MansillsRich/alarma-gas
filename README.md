@@ -7,6 +7,11 @@
 **GasSafe** es una plataforma IoT completa diseñada para proteger hogares —con foco especial en adultos mayores que viven solos— mediante la detección temprana de fugas de gas y el monitoreo continuo de temperatura, humedad y conectividad.
 
 - **Plataforma en producción:** [https://gassafe.duckdns.org](https://gassafe.duckdns.org)
+- **Tablero Trello y pruebas:** [RJP- GasSafe](https://trello.com/b/gCvgNjiK/rjp-gassafe)
+- **Firmware ESP32:** [esp32/alarma_gas/alarma_gas.ino](esp32/alarma_gas/alarma_gas.ino)
+- **Plataforma web:** [servidor/](servidor/)
+- **Informe de calibración:** [docs/calibracion-umbral.md](docs/calibracion-umbral.md)
+- **Pruebas funcionales:** [docs/pruebas-funcionales.md](docs/pruebas-funcionales.md)
 - **Infraestructura:** AWS Lightsail (Ubuntu 24.04 LTS, Apache, PHP 8, MariaDB, EMQX) con cifrado **HTTPS (Let's Encrypt)**
 - **Alcance de seguridad:** El dispositivo **detecta, emite alarma sonora local y notifica de inmediato** a la familia; no corta físicamente la llave de paso del gas.
 
@@ -98,7 +103,10 @@
 alarma-gas/
 ├── README.md
 ├── docs/
-│   └── calibracion-umbral.md                 # Mediciones reales y justificación del umbral MQ-2 (700/150)
+│   ├── calibracion-umbral.md                 # Mediciones reales y justificación del umbral MQ-2 (700/150)
+│   ├── diagrama-conexiones.svg               # Diagrama de conexiones físicas del prototipo ESP32
+│   ├── instalacion-esp32.md                  # Guía paso a paso de entorno Arduino IDE, armado y carga
+│   └── pruebas-funcionales.md                # Casos T1–T4, T8 y trazabilidad de calibración [P2]
 ├── esp32/alarma_gas/
 │   ├── alarma_gas.ino                        # Firmware ESP32 (MQ-2, DHT11, Buzzer G19, MQTT)
 │   └── config.ejemplo.h                      # Plantilla de WiFi, MQTT, pines y calibración (config.h ignorado)
@@ -142,15 +150,57 @@ alarma-gas/
 
 ## 5. Conexiones de Hardware (ESP32)
 
-| Componente | Pin ESP32 | Alimentación / Notas |
+![Diagrama de conexiones del prototipo GasSafe (ESP32)](docs/diagrama-conexiones.svg)
+
+| Componente | Conexiones / Pines ESP32 | Alimentación y notas técnicas |
 |---|---|---|
-| **MQ-2** (salida analógica `AO`) | `SP` (`GPIO36`) | `3V3` (o `5V` con divisor de voltaje; usar solo pines ADC1: `SP`, `SN`, `G32–G35`) |
-| **DHT11** (señal `OUT`) | `G4` (`GPIO4`) | `3V3` |
-| **Buzzer** (alarma local) | `G19` (`GPIO19`) + `GND` | Configurable como pasivo (PWM) o activo en `config.h` |
+| **ESP32 DevKit (38 pines)** | Entrada **micro USB 5 V**; salidas `3V3` y `GND` hacia protoboard | Recomendado cargador **5 V / 2 A** con cable USB corto (evita reinicios por *brownout*); el regulador interno entrega **3,3 V**. |
+| **Sensor MQ-2** (gas/humo) | `AO` → **`SP` (`GPIO36`)**, `VCC` → `3,3 V`, `GND` → `GND` (vía protoboard) | Usa canal **ADC1** compatible con WiFi activo; alimentado a `3,3 V` sin divisor de voltaje; pin `DO` sin conexión. |
+| **Sensor DHT11** (clima) | `out` → **`G4` (`GPIO4`)**, `+` → `3,3 V`, `-` → `GND` (vía protoboard) | Lectura de temperatura (°C) y humedad relativa (%) cada 2 s. |
+| **Buzzer** (alarma local) | `+` → **`G19` (`GPIO19`)**, `-` → `GND` | Configurable como pasivo (PWM, por defecto) o activo en `config.h`; alarma sonora local independiente de internet. |
+| **Protoboard y cables puente** | Rieles de distribución `3V3` y `GND` | Reparto ordenado de alimentación `3,3 V` y tierra común (`GND`) entre la ESP32, MQ-2, DHT11 y buzzer. |
 
 ---
 
-## 6. Despliegue y Operación en Producción
+## 6. Configuración y Carga del Firmware ESP32
+
+Para instrucciones ampliadas, armado físico y diagnóstico de reinicios, consulta la guía detallada en [`docs/instalacion-esp32.md`](docs/instalacion-esp32.md).
+
+### Requisitos de software
+- **Arduino IDE 2.x+**
+- **Paquete de placas:** `esp32` (*Espressif Systems*) instalado desde el *Gestor de placas*
+- **Bibliotecas** (desde *Administrador de bibliotecas*):
+  - `PubSubClient` (*Nick O'Leary*)
+  - `DHT sensor library` (*Adafruit*)
+  - `Adafruit Unified Sensor` (*Adafruit*)
+
+### Pasos de configuración y ejecución
+1. **Clonar el repositorio:**
+   ```bash
+   git clone https://github.com/MansillsRich/alarma-gas.git
+   cd alarma-gas
+   ```
+2. **Crear el archivo de configuración local:** copia [`esp32/alarma_gas/config.ejemplo.h`](esp32/alarma_gas/config.ejemplo.h) como `esp32/alarma_gas/config.h` (ignorado en Git).
+3. **Completar credenciales y red en `config.h`:**
+   - `WIFI_SSID` y `WIFI_PASSWORD`: red WiFi de **2,4 GHz** (si usas el hotspot de un iPhone, activa **Maximizar compatibilidad** en *Compartir Internet*).
+   - `MQTT_HOST`, `ID_EQUIPO` y `MQTT_CLAVE`: datos del servidor EMQX y credenciales del equipo registradas en el panel de administración.
+4. **Confirmar parámetros de calibración por defecto:**
+   - `GAS_UMBRAL 700`
+   - `GAS_HISTERESIS 150` (normaliza bajo `550`)
+   - `MQ2_CALENTAMIENTO_S 120`
+5. **Compilar y subir desde Arduino IDE:**
+   - Abre [`esp32/alarma_gas/alarma_gas.ino`](esp32/alarma_gas/alarma_gas.ino).
+   - Selecciona la placa **ESP32 Dev Module** y el puerto serie correspondiente.
+   - Haz clic en **Subir** (*Upload*).
+6. **Verificar en Monitor Serie (`115200` baudios):**
+   - Doble pitido inicial del buzzer en `G19` confirmando respuesta sonora.
+   - Impresión del motivo de reinicio (`esp_reset_reason()`, p. ej. `ENCENDIDO`).
+   - Mensaje de calentamiento del sensor MQ-2 durante **120 s**.
+   - Publicación JSON cada **2 s** al tópico `alarma-gas/<ID_EQUIPO>/telemetria` (y envío inmediato ante cambios de estado).
+
+---
+
+## 7. Despliegue y Operación en Producción
 
 ### Actualizar la instancia Lightsail tras cambios en `main`
 ```bash
@@ -188,7 +238,19 @@ php herramientas/probar_llamada_twilio.php +569XXXXXXXX
 
 ---
 
-## 7. Estado del Proyecto y Roadmap (Trello `RJP- GasSafe`)
+## 8. Pruebas y Estado del Proyecto (Trello [`RJP- GasSafe`](https://trello.com/b/gCvgNjiK/rjp-gassafe))
+
+### Resumen de pruebas funcionales verificadas
+Detalle completo en [`docs/pruebas-funcionales.md`](docs/pruebas-funcionales.md) y evidencias en el tablero [RJP- GasSafe](https://trello.com/b/gCvgNjiK/rjp-gassafe).
+
+| ID | Prueba | Escenario evaluado | Resultado |
+|---|---|---|---|
+| **T1** | Funcionamiento normal | Operación continua en aire limpio tras calentamiento de 120 s | **Verificada** — Lecturas estables (`100–400`), telemetría cada 2 s y sin falsas alarmas. |
+| **T2** | Detección de gas | Exposición a gas butano a ~20 cm y posterior ventilación | **Verificada** — Alarma sonora local en `G19`, alerta en dashboard/Telegram/Twilio y normalización automática bajo `550`. |
+| **T3** | Pérdida de WiFi | Desconexión temporal de la red WiFi durante operación | **Verificada** — Detección y buzzer local siguen activos (tareas FreeRTOS independientes); reconexión automática al volver la red. |
+| **T4** | Corte de energía | Desconexión y reconexión eléctrica de la placa ESP32 | **Verificada** — Rearranque limpio, doble pitido inicial, registro de `esp_reset_reason()` y reconexión automática a WiFi/MQTT. |
+
+> **Trazabilidad de calibración:** Hallazgo inicial (`GAS_UMBRAL 1800` demasiado alto para detectar una fuga a 20 cm) → mejora **`[P2]`** ([`docs/calibracion-umbral.md`](docs/calibracion-umbral.md): umbral calibrado en `700` / histéresis `150`) → repetición verificada en **`[T2]`**.
 
 ### Completado y validado
 - `[P1]` Avisos por Telegram, llamadas de emergencia reales con Twilio Voice y validación en EMQX.
@@ -198,8 +260,12 @@ php herramientas/probar_llamada_twilio.php +569XXXXXXXX
 - `[P10]` Rediseño visual GasSafe, responsividad móvil, medidor/gráficos claros y animaciones interactivas.
 - `[P11]` Acceso rápido (Passkeys con límite de 3 dispositivos), cookies persistentes de 30 días y Google OAuth 2.0.
 - `[P12]` Asistente contextual en todas las vistas conectado con Telegram y n8n.
+- `[P13]` Versionado automático de caché (`?v=`) para CSS y JS en `plantilla.php`.
 - `[P14]` Creación automática de cuentas GasSafe con Google.
-- `[T1–T4]` Pruebas QA de funcionamiento normal, detección de gas, pérdida de WiFi y corte de energía.
+- `[P15]` Hogar compartido (hasta 6 personas por hogar) y unión de familiares escaneando el código QR con aprobación del titular.
+- Medidor numérico con escala visible en el dashboard en vivo.
+- Registro de motivo de reinicio (`esp_reset_reason()`) en Monitor Serie y telemetría MQTT.
+- `[T1–T4]` Pruebas QA de funcionamiento normal, detección de gas, pérdida de WiFi y corte de energía (más `[T8]` de hogar compartido).
 
 ### Próximos pasos (Backlog)
 - `[P3]` Portal cautivo WiFi en ESP32 (configuración de WiFi sin editar código).
@@ -208,8 +274,6 @@ php herramientas/probar_llamada_twilio.php +569XXXXXXXX
 - `[P7]` Respaldo de energía con batería.
 - `[P8 - pendiente]` Cifrado MQTT TLS (`8883`) en EMQX y certificados en firmware ESP32.
 - `[P9]` LEDs referenciales de umbral en el prototipo físico.
-- `[P13]` Versionado automático de caché (`?v=`) para CSS y JS en `plantilla.php`.
-- `[P15]` Permitir vinculación/compartición de un mismo dispositivo GasSafe con diferentes cuentas.
 - `[P16]` Perfiles diferenciados: **Persona cuidada (adulto mayor)** y **Cuidador** (con foto de perfil, dirección y notas de emergencia).
 
 ---
@@ -219,7 +283,6 @@ php herramientas/probar_llamada_twilio.php +569XXXXXXXX
 - **Richard Mansilla**
 - **Jorge Mendoza**
 - **Pedro Huaiquiche**
-- **Cristian Oyarzún**
 
 ---
 

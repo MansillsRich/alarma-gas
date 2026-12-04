@@ -8,7 +8,7 @@
 //  Envío:    JSON por MQTT a EMQX cada 2 s (y al instante cuando cambia el estado)
 //
 //  Bibliotecas (Arduino IDE > Administrador de bibliotecas):
-//    - PubSubClfient (Nick O'Leary)
+//    - PubSubClient (Nick O'Leary)
 //    - DHT sensor library (Adafruit) + Adafruit Unified Sensor
 //
 //  Diseño: la lectura del gas corre en su propia tarea, separada del WiFi,
