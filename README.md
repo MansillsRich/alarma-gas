@@ -55,7 +55,7 @@
   - **Botones de emergencia directos en alerta:** acceso inmediato a **Bomberos (132)**, teléfono de la persona que vive en casa y **SAMU (131)**.
   - **Micro-interacciones y animaciones (`js/interacciones.js`):** entrada escalonada, elevación y zoom al pasar el cursor, efecto *spotlight*, conteo suave de valores, pulso radar de estado en línea y tarjetas clicables que llevan y resaltan su gráfico o tabla.
 - **Gestión de hogares, familia y activación por QR:**
-  - Múltiples hogares por cuenta, roles **Titular** y **Familiar**, vinculación escaneando el código QR de la caja (`vincular.php`), liberación/desvinculación de equipos y generación de etiquetas imprimibles (`etiqueta.php`).
+  - Múltiples hogares por cuenta, roles **Titular** y **Familiar**, vinculación escaneando el código QR de la caja (`vincular.php`), familiares que se unen escaneando el mismo QR con aprobación del titular (hasta 6 personas por hogar), liberación/desvinculación de equipos y generación de etiquetas imprimibles (`etiqueta.php`).
 
 ### Autenticación, Cuentas y Seguridad
 - **Login profesional multi-método (`login.php` y `registro.php`):**

@@ -11,6 +11,22 @@ $usuario = exigir_sesion();
 try {
     $bd = conectar_bd();
     $datos = hogares_con_equipos($bd, $usuario['id']);
+    // Solicitudes por aprobar en mis hogares y las mías que siguen en espera
+    $por_aprobar = consultar_todas(
+        $bd,
+        'SELECT h.id, h.nombre, COUNT(*) AS n FROM solicitudes_hogar s
+         JOIN hogares h ON h.id = s.hogar_id
+         JOIN miembros_hogar m ON m.hogar_id = h.id AND m.usuario_id = ? AND m.rol = \'titular\'
+         GROUP BY h.id, h.nombre ORDER BY h.nombre',
+        'i',
+        [$usuario['id']]
+    );
+    $en_espera = consultar_todas(
+        $bd,
+        'SELECT h.nombre FROM solicitudes_hogar s JOIN hogares h ON h.id = s.hogar_id WHERE s.usuario_id = ? ORDER BY h.nombre',
+        'i',
+        [$usuario['id']]
+    );
 } catch (mysqli_sql_exception $error) {
     registrar_error('panel', $error);
     http_response_code(500);
@@ -50,6 +66,17 @@ encabezado('Mis hogares', $usuario, 'panel');
         <a class="boton" href="hogar.php">Nuevo hogar</a>
     </div>
 </header>
+
+<?php foreach ($por_aprobar as $pendiente): ?>
+<p class="aviso aviso-info" role="status">
+    <?= (int) $pendiente['n'] === 1 ? 'Hay 1 persona que pide' : 'Hay ' . (int) $pendiente['n'] . ' personas que piden' ?>
+    unirse a <strong><?= e($pendiente['nombre']) ?></strong>.
+    <a href="hogar.php?id=<?= (int) $pendiente['id'] ?>">Revisar solicitudes</a>
+</p>
+<?php endforeach; ?>
+<?php foreach ($en_espera as $espera): ?>
+<p class="aviso aviso-info" role="status">Tu solicitud para unirte a <strong><?= e($espera['nombre']) ?></strong> está esperando que el titular la apruebe.</p>
+<?php endforeach; ?>
 
 <?php if (!$hogares): ?>
 <section class="tarjeta vacio-grande vacio-centrado">

@@ -30,7 +30,7 @@ if (!defined('ZONA_HORARIA')) {
     define('ZONA_HORARIA', 'America/Santiago');
 }
 if (!defined('MAX_MIEMBROS_HOGAR')) {
-    define('MAX_MIEMBROS_HOGAR', 5);
+    define('MAX_MIEMBROS_HOGAR', 6);    // titular + 5 familiares
 }
 date_default_timezone_set(ZONA_HORARIA);
 

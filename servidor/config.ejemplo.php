@@ -21,7 +21,7 @@ define('SEGUNDOS_SIN_DATOS', 10);     // pasado este tiempo el equipo se marca s
 define('TEMP_ALERTA', 40);            // °C: sobre este valor el dashboard avisa calor alto (el DHT11 mide hasta 50 °C)
 define('REGISTRO_ABIERTO', true);     // false: solo el administrador crea cuentas
 define('ZONA_HORARIA', 'America/Santiago');  // hora de Chile en las fechas que muestra el servidor
-define('MAX_MIEMBROS_HOGAR', 5);    // personas por hogar, contando al titular
+define('MAX_MIEMBROS_HOGAR', 6);    // personas por hogar, contando al titular (titular + 5 familiares)
 
 // Avisos por Telegram y llamadas (los completa servidor/telegram.sh; sin ellos no hay avisos)
 // define('TELEGRAM_TOKEN', '123456789:AAH...');   // token de @BotFather: nunca lo subas a GitHub
