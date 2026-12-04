@@ -25,15 +25,15 @@ Esta guía permite preparar desde cero el prototipo físico de **GasSafe** (vers
 
 ## 2. Componentes y armado del circuito
 
-![Diagrama de conexiones del prototipo GasSafe (ESP32)](diagrama-conexiones.svg)
+![Diagrama de circuito final — Prototipo GasSafe (ESP32, montaje directo sin protoboard)](diagrama-circuito.jpg)
 
 | Componente | Pines / Conexiones | Notas de montaje |
 |---|---|---|
-| **ESP32 DevKit (38 pines)** | Alimentación por **micro USB 5 V**; salidas `3V3` y `GND` a la protoboard | Usar preferentemente un cargador **5 V / 2 A** con cable USB corto; el regulador interno entrega `3,3 V`. |
-| **Sensor MQ-2** (gas/humo) | `AO` → **`SP` (`GPIO36`)** · `VCC` → `3,3 V` · `GND` → `GND` | Usar siempre un pin de **ADC1** (`SP/36`, `SN/39`, `G32–G35`), ya que ADC2 entra en conflicto con el WiFi. Al alimentar a `3,3 V` no requiere divisor de voltaje. El pin `DO` queda sin conexión. |
-| **Sensor DHT11** (temperatura y humedad) | `out` → **`G4` (`GPIO4`)** · `+` → `3,3 V` · `-` → `GND` | Se alimenta desde los rieles de la protoboard. En `config.h` se define `TIPO_DHT DHT11` (compatible con `DHT22` si se cambia la constante). |
-| **Buzzer** (alarma local) | `+` → **`G19` (`GPIO19`)** · `-` → `GND` | Soporta buzzer pasivo (`BUZZER_PASIVO true`, tonos PWM) o activo (`false`, pulsos `HIGH/LOW`). Funciona en una tarea FreeRTOS independiente del WiFi. |
-| **Protoboard y cables puente** | Riel positivo `3V3` y riel negativo `GND` | Distribuye alimentación común entre ESP32, MQ-2, DHT11 y buzzer. |
+| **ESP32 DevKit (38 pines)** | Alimentación por **micro USB 5 V**; salida `3V3` (derivación directa) y pines `GND` | Usar preferentemente un cargador **5 V / 2 A** con cable USB corto; el regulador interno entrega `3,3 V`. |
+| **Sensor MQ-2** (gas/humo) | `AO` → **`SP` (`GPIO36`)** · `VCC` → `3V3` (derivación directa) · `GND` → `GND` | Usar siempre un pin de **ADC1** (`SP/36`, `SN/39`, `G32–G35`), ya que ADC2 entra en conflicto con el WiFi. Al alimentar a `3,3 V` no requiere divisor de voltaje. El pin `DO` queda sin conexión. |
+| **Sensor DHT11** (temperatura y humedad) | `out` → **`G4` (`GPIO4`)** · `+` → `3V3` (derivación directa) · `-` → `GND` | En `config.h` se define `TIPO_DHT DHT11` (compatible con `DHT22` si se cambia la constante). |
+| **Buzzer** (alarma local) | `+` → **`G19` (`GPIO19`)** · `-` → `GND` (junto a `G19`) | Soporta buzzer pasivo (`BUZZER_PASIVO true`, tonos PWM) o activo (`false`, pulsos `HIGH/LOW`). Funciona en una tarea FreeRTOS independiente del WiFi. |
+| **Cables puente (sin protoboard)** | Derivación directa de `3V3` y conexiones directas a `GND` y GPIOs | Montaje directo sin protoboard para reducir falsos contactos en el prototipo final. |
 
 > **Verificación previa al encendido:** revisa que `3V3` y `GND` no estén invertidos en el MQ-2 ni en el DHT11 antes de conectar el cable micro USB.
 

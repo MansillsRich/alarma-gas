@@ -12,6 +12,8 @@
 - **Plataforma web:** [servidor/](servidor/)
 - **Informe de calibración:** [docs/calibracion-umbral.md](docs/calibracion-umbral.md)
 - **Pruebas funcionales:** [docs/pruebas-funcionales.md](docs/pruebas-funcionales.md)
+- **Presentación EV3:** [docs/presentacion-ev3.pptx](docs/presentacion-ev3.pptx)
+- **Diagrama de circuito:** [docs/diagrama-circuito.jpg](docs/diagrama-circuito.jpg)
 - **Infraestructura:** AWS Lightsail (Ubuntu 24.04 LTS, Apache, PHP 8, MariaDB, EMQX) con cifrado **HTTPS (Let's Encrypt)**
 - **Alcance de seguridad:** El dispositivo **detecta, emite alarma sonora local y notifica de inmediato** a la familia; no corta físicamente la llave de paso del gas.
 
@@ -104,8 +106,10 @@ alarma-gas/
 ├── README.md
 ├── docs/
 │   ├── calibracion-umbral.md                 # Mediciones reales y justificación del umbral MQ-2 (700/150)
-│   ├── diagrama-conexiones.svg               # Diagrama de conexiones físicas del prototipo ESP32
+│   ├── diagrama-circuito.jpg                 # Diagrama de circuito final (montaje directo sin protoboard)
+│   ├── diagrama-conexiones.svg               # Diagrama esquemático SVG del prototipo ESP32
 │   ├── instalacion-esp32.md                  # Guía paso a paso de entorno Arduino IDE, armado y carga
+│   ├── presentacion-ev3.pptx                 # Presentación de evaluación EV3 (UCT)
 │   └── pruebas-funcionales.md                # Casos T1–T4, T8 y trazabilidad de calibración [P2]
 ├── esp32/alarma_gas/
 │   ├── alarma_gas.ino                        # Firmware ESP32 (MQ-2, DHT11, Buzzer G19, MQTT)
@@ -150,15 +154,15 @@ alarma-gas/
 
 ## 5. Conexiones de Hardware (ESP32)
 
-![Diagrama de conexiones del prototipo GasSafe (ESP32)](docs/diagrama-conexiones.svg)
+![Diagrama de circuito final — Prototipo GasSafe (ESP32, montaje directo sin protoboard)](docs/diagrama-circuito.jpg)
 
 | Componente | Conexiones / Pines ESP32 | Alimentación y notas técnicas |
 |---|---|---|
-| **ESP32 DevKit (38 pines)** | Entrada **micro USB 5 V**; salidas `3V3` y `GND` hacia protoboard | Recomendado cargador **5 V / 2 A** con cable USB corto (evita reinicios por *brownout*); el regulador interno entrega **3,3 V**. |
-| **Sensor MQ-2** (gas/humo) | `AO` → **`SP` (`GPIO36`)**, `VCC` → `3,3 V`, `GND` → `GND` (vía protoboard) | Usa canal **ADC1** compatible con WiFi activo; alimentado a `3,3 V` sin divisor de voltaje; pin `DO` sin conexión. |
-| **Sensor DHT11** (clima) | `out` → **`G4` (`GPIO4`)**, `+` → `3,3 V`, `-` → `GND` (vía protoboard) | Lectura de temperatura (°C) y humedad relativa (%) cada 2 s. |
-| **Buzzer** (alarma local) | `+` → **`G19` (`GPIO19`)**, `-` → `GND` | Configurable como pasivo (PWM, por defecto) o activo en `config.h`; alarma sonora local independiente de internet. |
-| **Protoboard y cables puente** | Rieles de distribución `3V3` y `GND` | Reparto ordenado de alimentación `3,3 V` y tierra común (`GND`) entre la ESP32, MQ-2, DHT11 y buzzer. |
+| **ESP32 DevKit (38 pines)** | Entrada **micro USB 5 V**; salida `3V3` (derivación directa) y pines `GND` dedicados | Recomendado cargador **5 V / 2 A** con cable USB corto (evita reinicios por *brownout*); el regulador interno entrega **3,3 V**. |
+| **Sensor MQ-2** (gas/humo) | `AO` → **`SP` (`GPIO36`)**, `VCC` → `3V3` (derivación directa), `GND` → `GND` | Usa canal **ADC1** compatible con WiFi activo; alimentado a `3,3 V` sin divisor de voltaje; pin `DO` sin conexión. |
+| **Sensor DHT11** (clima) | `out` → **`G4` (`GPIO4`)**, `+` → `3V3` (derivación directa), `-` → `GND` | Lectura de temperatura (°C) y humedad relativa (%) cada 2 s. |
+| **Buzzer** (alarma local) | `+` → **`G19` (`GPIO19`)**, `-` → `GND` (junto a `G19`) | Configurable como pasivo (PWM, por defecto) o activo en `config.h`; alarma sonora local independiente de internet. |
+| **Cables puente (sin protoboard)** | Derivación directa de `3V3` y conexiones directas a `GND` y GPIOs | Montaje directo sin protoboard para mayor firmeza mecánica en el prototipo final. |
 
 ---
 
