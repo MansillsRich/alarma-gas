@@ -55,7 +55,7 @@
   - **Botones de emergencia directos en alerta:** acceso inmediato a **Bomberos (132)**, teléfono de la persona que vive en casa y **SAMU (131)**.
   - **Micro-interacciones y animaciones (`js/interacciones.js`):** entrada escalonada, elevación y zoom al pasar el cursor, efecto *spotlight*, conteo suave de valores, pulso radar de estado en línea y tarjetas clicables que llevan y resaltan su gráfico o tabla.
 - **Gestión de hogares, familia y activación por QR:**
-  - Múltiples hogares por cuenta, roles **Titular** y **Familiar**, vinculación escaneando el código QR de la caja (`vincular.php`), liberación/desvinculación de equipos y generación de etiquetas imprimibles (`etiqueta.php`).
+  - Múltiples hogares por cuenta, roles **Titular** y **Familiar**, vinculación escaneando el código QR de la caja (`vincular.php`), familiares que se unen escaneando el mismo QR con aprobación del titular (hasta 6 personas por hogar, contando al titular), liberación/desvinculación de equipos y generación de etiquetas imprimibles (`etiqueta.php`).
 
 ### Autenticación, Cuentas y Seguridad
 - **Login profesional multi-método (`login.php` y `registro.php`):**
@@ -80,7 +80,7 @@
 ### Cuidado familiar compartido (P16)
 - **Persona cuidada sin cuenta propia:** cada hogar tiene un perfil (`persona.php`) con foto, contacto, movilidad, información clave y notas de emergencia, alergias y medicamentos. Lo ven todos los miembros; solo el titular lo edita y decide si los familiares ven alergias y medicamentos.
 - **Invitaciones familiares por QR** (`invitacion.php`), independientes del QR de los detectores: token aleatorio de 256 bits (la base guarda solo su SHA-256), una persona por invitación, vencen en 7 días y el titular puede anularlas. También se puede invitar al correo de una cuenta existente, que la acepta o rechaza desde su panel.
-- **Hasta 4 familiares** además del titular, contando las invitaciones pendientes (se vuelve a comprobar al aceptar, con el hogar bloqueado).
+- **Dos formas de sumar familiares, un solo límite:** invitación del titular (QR familiar o correo) o **solicitud** escaneando el QR de un detector, que el titular aprueba. Máximo `MAX_MIEMBROS_HOGAR` = 6 personas contando al titular (titular + 5 familiares); las invitaciones pendientes reservan lugar (se vuelve a comprobar al aceptar o aprobar, con el hogar bloqueado) y las solicitudes no, para que nadie con el código de la caja pueda llenar el hogar.
 - **Bitácora familiar:** visitas, observaciones y novedades que registra cualquier miembro.
 - **Registro de actividad** (`registro_actividad`): invitaciones, altas, salidas, ediciones, fotos y equipos; el titular lo ve en "Actividad reciente". Nunca guarda datos médicos.
 - **Fotos de perfil** (persona cuidada y familiares): se valida el contenido real, se reducen a 400×400 JPEG sin EXIF (sin GPS), se guardan fuera de `public/` en `/var/lib/alarma-gas/fotos` y solo se entregan por `foto.php` a miembros del mismo hogar.

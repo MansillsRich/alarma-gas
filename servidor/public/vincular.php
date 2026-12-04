@@ -7,12 +7,38 @@
 //     (si no hay sesión, pasa por login o registro y vuelve aquí).
 //   - Escribiendo el código a mano.
 //  Si la cuenta todavía no tiene hogares, se crea uno en el mismo paso.
+//  Si el equipo ya pertenece a un hogar ajeno, la persona puede pedir
+//  unirse a ese hogar como familiar: el titular aprueba en hogar.php.
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
+require_once __DIR__ . '/../avisos.php';
 
 $usuario = exigir_sesion();
 $errores = [];
 $aviso_codigo = null;       // estado del código leído del QR
+$solicitud = null;          // hogar al que puede pedir unirse (equipo ya vinculado)
+
+// Datos del hogar de un equipo ya vinculado, para ofrecer la solicitud de unirse
+function datos_solicitud($bd, $usuario_id, $hogar_id, $codigo)
+{
+    $fila = consultar_fila(
+        $bd,
+        'SELECT h.id, h.nombre,
+                (SELECT COUNT(*) FROM miembros_hogar WHERE hogar_id = h.id)
+                + (SELECT COUNT(*) FROM invitaciones_hogar WHERE hogar_id = h.id AND estado = \'pendiente\' AND expira_en > NOW()) AS miembros,
+                (SELECT COUNT(*) FROM solicitudes_hogar WHERE hogar_id = h.id AND usuario_id = ?) AS pendiente
+         FROM hogares h WHERE h.id = ?',
+        'ii',
+        [$usuario_id, $hogar_id]
+    );
+    if (!$fila) {
+        return null;
+    }
+    $fila['codigo'] = formato_codigo($codigo);
+    $fila['lleno'] = (int) $fila['miembros'] >= MAX_MIEMBROS_HOGAR;
+    $fila['pendiente'] = (int) $fila['pendiente'] > 0;
+    return $fila;
+}
 
 try {
     $bd = conectar_bd();
@@ -58,13 +84,56 @@ try {
             avisar('info', 'Este equipo ya está en tu hogar "' . $equipo['hogar_nombre'] . '".');
             redirigir('dispositivo.php?id=' . (int) $equipo['id']);
         } elseif ($equipo['hogar_id'] !== null) {
-            $errores[] = 'Este equipo ya está vinculado a otra cuenta. Pídele a esa persona que lo desvincule desde su hogar y vuelve a escanear el código.';
+            $solicitud = datos_solicitud($bd, $usuario['id'], (int) $equipo['hogar_id'], $codigo);
         } else {
             $aviso_codigo = formato_codigo($codigo);
         }
     }
 
-    if (es_post()) {
+    // Pedir unirse al hogar de un equipo que ya está vinculado
+    if (es_post() && ($_POST['accion'] ?? '') === 'solicitar') {
+        verificar_csrf();
+        $codigo = normalizar_codigo($codigo_texto);
+        $equipo = strlen($codigo) === 8 && !$bloqueado
+            ? consultar_fila($bd, 'SELECT hogar_id FROM dispositivos WHERE codigo_vinculacion = ?', 's', [$codigo])
+            : null;
+        if ($bloqueado) {
+            $errores[] = $mensaje_bloqueo;
+        } elseif (!$equipo || $equipo['hogar_id'] === null) {
+            $errores[] = 'Ese equipo ya no pertenece a un hogar. Vuelve a escanear el código de la caja.';
+        } else {
+            $destino = (int) $equipo['hogar_id'];
+            $solicitud = datos_solicitud($bd, $usuario['id'], $destino, $codigo);
+            if (rol_en_hogar($bd, $usuario['id'], $destino) !== null) {
+                redirigir('hogar.php?id=' . $destino);
+            } elseif ($solicitud['pendiente']) {
+                avisar('info', 'Ya enviaste tu solicitud. Te avisaremos cuando el titular la revise.');
+                redirigir('panel.php');
+            } elseif ($solicitud['lleno']) {
+                $errores[] = 'Este hogar ya tiene el máximo de ' . MAX_MIEMBROS_HOGAR . ' personas.';
+            } else {
+                // INSERT IGNORE: si toca dos veces el botón, queda una sola solicitud
+                $nuevas = consultar($bd, 'INSERT IGNORE INTO solicitudes_hogar (hogar_id, usuario_id) VALUES (?, ?)', 'ii', [$destino, $usuario['id']]);
+                if ($nuevas === 1) {
+                    $titulares = consultar_todas(
+                        $bd,
+                        'SELECT u.id FROM miembros_hogar m JOIN usuarios u ON u.id = m.usuario_id
+                         WHERE m.hogar_id = ? AND m.rol = \'titular\' AND u.telegram_chat_id IS NOT NULL',
+                        'i',
+                        [$destino]
+                    );
+                    $enlace = url_base() !== '' ? "\n\nRevísala aquí: " . url_base() . '/hogar.php?id=' . $destino : '';
+                    foreach ($titulares as $titular) {
+                        encolar($bd, (int) $titular['id'], 'telegram', '👪 <b>Solicitud para unirse a ' . h($solicitud['nombre']) . '</b>' . "\n"
+                            . h($usuario['nombre']) . ' (' . h($usuario['email']) . ') escaneó el código de un detector y pide ver este hogar. '
+                            . 'Apruébala o recházala desde la página del hogar.' . $enlace);
+                    }
+                }
+                avisar('exito', 'Enviamos tu solicitud al titular de "' . $solicitud['nombre'] . '". Cuando la apruebe, verás el hogar en esta página.');
+                redirigir('panel.php');
+            }
+        }
+    } elseif (es_post()) {
         verificar_csrf();
         if ($bloqueado) {
             $errores[] = $mensaje_bloqueo;
@@ -91,8 +160,11 @@ try {
             if (!$equipo) {
                 registrar_vinculacion_fallida($bd, $usuario['id']);
                 $errores[] = 'No encontramos un equipo con ese código. Revisa la etiqueta de la caja.';
+            } elseif ($equipo['hogar_id'] !== null && rol_en_hogar($bd, $usuario['id'], (int) $equipo['hogar_id']) !== null) {
+                $errores[] = 'Ese equipo ya está en uno de tus hogares.';
             } elseif ($equipo['hogar_id'] !== null) {
-                $errores[] = 'Ese equipo ya está vinculado a un hogar. Si es tuyo, desvincúlalo primero desde ese hogar.';
+                // Es de otro hogar: se ofrece pedir unirse a él
+                $solicitud = datos_solicitud($bd, $usuario['id'], (int) $equipo['hogar_id'], $codigo);
             } else {
                 // Crear el hogar (si hace falta) y vincular van juntos: o se hacen ambos o ninguno
                 mysqli_begin_transaction($bd);
@@ -127,8 +199,32 @@ try {
     exit('No se pudo vincular el equipo por un problema del servidor. Inténtalo en unos minutos.');
 }
 
-encabezado('Agregar equipo', $usuario, 'panel');
+encabezado($solicitud ? 'Unirse a un hogar' : 'Agregar equipo', $usuario, 'panel');
 ?>
+<?php if ($solicitud): ?>
+<header class="pagina-cabecera">
+    <p class="migas"><a href="panel.php">Mis hogares</a></p>
+    <h1>Unirse a "<?= e($solicitud['nombre']) ?>"</h1>
+    <p class="subtitulo">Este detector ya está registrado en un hogar. Puedes pedir unirte como familiar.</p>
+</header>
+<section class="tarjeta tarjeta-angosta">
+    <?php errores_formulario($errores); ?>
+    <?php if ($solicitud['pendiente']): ?>
+    <p>Ya enviaste tu solicitud. Cuando el titular la apruebe, verás este hogar en <a href="panel.php">Mis hogares</a>.</p>
+    <?php elseif ($solicitud['lleno']): ?>
+    <p>Este hogar ya tiene el máximo de <?= MAX_MIEMBROS_HOGAR ?> personas. Pídele al titular que libere un cupo y vuelve a escanear el código.</p>
+    <?php else: ?>
+    <p>El titular del hogar recibirá tu solicitud con tu nombre y correo. Cuando la apruebe, podrás ver el estado de sus detectores y recibirás las alertas de gas.</p>
+    <form method="post" class="formulario">
+        <?= campo_csrf() ?>
+        <input type="hidden" name="accion" value="solicitar">
+        <input type="hidden" name="codigo" value="<?= e($solicitud['codigo']) ?>">
+        <button type="submit" class="boton boton-principal">Pedir unirme a este hogar</button>
+    </form>
+    <?php endif; ?>
+    <p class="ayuda">¿Este detector es tuyo y nadie lo registró a tu nombre? Escríbenos desde <a href="soporte.php">Soporte</a>.</p>
+</section>
+<?php pie(); exit; endif; ?>
 <header class="pagina-cabecera">
     <p class="migas"><a href="panel.php">Mis hogares</a></p>
     <h1>Agregar equipo</h1>

@@ -57,9 +57,9 @@
         var ns = 'http://www.w3.org/2000/svg';
 
         var etiquetas = [
-            { valor: 0, texto: 'Limpio' },
-            { valor: umbral, texto: 'Alerta' },
-            { valor: MEDIDOR.maximo, texto: 'Máx.' }
+            { valor: 0, texto: 'Limpio 0' },
+            { valor: umbral, texto: 'Alerta ' + formatoEntero.format(umbral) },
+            { valor: MEDIDOR.maximo, texto: 'Máx. ' + formatoEntero.format(MEDIDOR.maximo) }
         ];
 
         etiquetas.forEach(function (item) {
@@ -86,6 +86,28 @@
             texto.textContent = item.texto;
             grupo.appendChild(texto);
         });
+        // Valores numéricos dentro del arco (cada 500)
+        for (var v = 0; v <= MEDIDOR.maximo; v += 500) {
+            var ang = anguloDe(v);
+            var ini = puntoPolar(ang, MEDIDOR.r - 7);
+            var fin = puntoPolar(ang, MEDIDOR.r - 14);
+            var tick = document.createElementNS(ns, 'line');
+            tick.setAttribute('x1', ini[0]);
+            tick.setAttribute('y1', ini[1]);
+            tick.setAttribute('x2', fin[0]);
+            tick.setAttribute('y2', fin[1]);
+            tick.setAttribute('class', 'medidor-marca');
+            grupo.appendChild(tick);
+
+            var p = puntoPolar(ang, MEDIDOR.r - 24);
+            var num = document.createElementNS(ns, 'text');
+            num.setAttribute('x', p[0]);
+            num.setAttribute('y', p[1] + 3);
+            num.setAttribute('text-anchor', 'middle');
+            num.setAttribute('class', 'medidor-escala');
+            num.textContent = v >= 1000 ? (v / 1000).toString().replace('.', ',') + 'k' : String(v);
+            grupo.appendChild(num);
+        }
         $('medidor-pista').setAttribute('d', caminoArco(MEDIDOR.inicio, MEDIDOR.fin, MEDIDOR.r));
     }
 
@@ -113,7 +135,8 @@
         if (gas === null) {
             arco.setAttribute('d', '');
             $('medidor-aguja').style.transform = 'rotate(' + MEDIDOR.inicio + 'deg)';
-            $('medidor-valor').textContent = '–';
+            $('medidor-numero').textContent = '–';
+        $('medidor-valor').textContent = '–';
             $('medidor-unidad').textContent = 'sin datos aún';
             figMedidor.dataset.alerta = 'no';
             figMedidor.dataset.nivel = 'normal';
@@ -128,6 +151,7 @@
             arco.setAttribute('d', caminoArco(MEDIDOR.inicio, anguloDe(gas), MEDIDOR.r));
         }
         $('medidor-aguja').style.transform = 'rotate(' + anguloDe(gas) + 'deg)';
+        $('medidor-numero').textContent = formatoEntero.format(gas);
 
         var enPeligro = Boolean(alarmaActiva) || gas >= umbral;
         var enPrecaucion = !enPeligro && gas >= Math.round(umbral * 0.65);

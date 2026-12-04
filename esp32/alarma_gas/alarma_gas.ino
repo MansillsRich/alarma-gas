@@ -19,6 +19,26 @@
 #include <PubSubClient.h>
 #include <DHT.h>
 #include <driver/gpio.h>
+#include <esp_system.h>
+
+// Motivo del último reinicio (se imprime al arrancar y se envía en la telemetría)
+const char *motivoReinicio = "?";
+
+const char *describirReinicio(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:  return "ENCENDIDO";        // se conectó la alimentación
+    case ESP_RST_EXT:      return "PIN_EN";           // botón EN / reset externo
+    case ESP_RST_SW:       return "SOFTWARE";         // ESP.restart()
+    case ESP_RST_PANIC:    return "CRASH";            // excepción / error del programa
+    case ESP_RST_INT_WDT:  return "WDT_INTERRUPCION";
+    case ESP_RST_TASK_WDT: return "WDT_TAREA";        // una tarea bloqueó la CPU
+    case ESP_RST_WDT:      return "WDT_OTRO";
+    case ESP_RST_BROWNOUT: return "BAJO_VOLTAJE";     // la alimentación cayó (brownout)
+    case ESP_RST_DEEPSLEEP:return "DEEPSLEEP";
+    case ESP_RST_SDIO:     return "SDIO";
+    default:               return "DESCONOCIDO";
+  }
+}
 
 // config.h tiene las claves de cada integrante y NO se sube a GitHub.
 #if __has_include("config.h")
@@ -313,12 +333,13 @@ void publicarTelemetria() {
   char payload[220];
   snprintf(payload, sizeof(payload),
            "{\"gas\":%d,\"umbral\":%d,\"temp\":%s,\"hum\":%s,"
-           "\"alarma\":%d,\"calentando\":%d,\"uptime\":%lu,\"rssi\":%d}",
+           "\"alarma\":%d,\"calentando\":%d,\"uptime\":%lu,\"rssi\":%d,\"reinicio\":\"%s\"}",
            (int)gasActual, GAS_UMBRAL, textoTemp, textoHum,
            alarmaGas ? 1 : 0,
            calentando ? 1 : 0,
            (unsigned long)(millis() / 1000UL),
-           (int)WiFi.RSSI());
+           (int)WiFi.RSSI(),
+           motivoReinicio);
 
   if (mqtt.publish(topicoTelemetria, payload)) {
     Serial.print("Enviado: ");
@@ -336,6 +357,9 @@ void setup() {
   delay(200);
   Serial.println();
   Serial.println("=== Detector de gas - iniciando ===");
+  motivoReinicio = describirReinicio(esp_reset_reason());
+  Serial.print("Motivo del reinicio: ");
+  Serial.println(motivoReinicio);
 
 #if !BUZZER_PASIVO
   pinMode(PIN_BUZZER, OUTPUT);

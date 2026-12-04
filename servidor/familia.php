@@ -13,9 +13,6 @@
 
 require_once __DIR__ . '/sesion.php';
 
-if (!defined('MAX_FAMILIARES')) {
-    define('MAX_FAMILIARES', 4);        // familiares además del titular
-}
 if (!defined('DIAS_INVITACION')) {
     define('DIAS_INVITACION', 7);
 }
@@ -34,19 +31,22 @@ function registrar_actividad($bd, $hogar_id, $usuario_id, $accion, $detalle = nu
 // Familiares actuales y lugares reservados por invitaciones pendientes vigentes
 function cupos_familia($bd, $hogar_id)
 {
+    // Límite único (MAX_MIEMBROS_HOGAR): personas del hogar, titular incluido,
+    // más invitaciones pendientes, que reservan un lugar. Las solicitudes por el
+    // QR del detector no reservan: cualquiera con el código de la caja podría llenar el hogar.
     $fila = consultar_fila(
         $bd,
-        'SELECT (SELECT COUNT(*) FROM miembros_hogar WHERE hogar_id = ? AND rol = \'familiar\') AS familiares,
+        'SELECT (SELECT COUNT(*) FROM miembros_hogar WHERE hogar_id = ?) AS miembros,
                 (SELECT COUNT(*) FROM invitaciones_hogar WHERE hogar_id = ? AND estado = \'pendiente\' AND expira_en > NOW()) AS pendientes',
         'ii',
         [$hogar_id, $hogar_id]
     );
-    $familiares = (int) $fila['familiares'];
+    $miembros = (int) $fila['miembros'];
     $pendientes = (int) $fila['pendientes'];
     return [
-        'familiares' => $familiares,
+        'miembros'   => $miembros,
         'pendientes' => $pendientes,
-        'libres'     => max(0, MAX_FAMILIARES - $familiares - $pendientes),
+        'libres'     => max(0, MAX_MIEMBROS_HOGAR - $miembros - $pendientes),
     ];
 }
 
@@ -144,14 +144,10 @@ function aceptar_invitacion($bd, $invitacion_id, $usuario_id, $nombre)
             if (rol_en_hogar($bd, $usuario_id, $hogar_id) !== null) {
                 $motivo = 'Ya eres parte de este hogar.';
             } else {
-                $familiares = (int) consultar_fila(
-                    $bd,
-                    'SELECT COUNT(*) AS n FROM miembros_hogar WHERE hogar_id = ? AND rol = \'familiar\'',
-                    'i',
-                    [$hogar_id]
-                )['n'];
-                if ($familiares >= MAX_FAMILIARES) {
-                    $motivo = 'Este hogar ya tiene el máximo de ' . MAX_FAMILIARES . ' familiares. Pídele al titular que libere un lugar.';
+                // La invitación ya reservaba su lugar: basta con que haya espacio entre los miembros
+                $miembros = (int) consultar_fila($bd, 'SELECT COUNT(*) AS n FROM miembros_hogar WHERE hogar_id = ?', 'i', [$hogar_id])['n'];
+                if ($miembros >= MAX_MIEMBROS_HOGAR) {
+                    $motivo = 'Este hogar ya tiene el máximo de ' . MAX_MIEMBROS_HOGAR . ' personas. Pídele al titular que libere un lugar.';
                 }
             }
         }
@@ -160,6 +156,8 @@ function aceptar_invitacion($bd, $invitacion_id, $usuario_id, $nombre)
             return [false, $motivo];
         }
         consultar($bd, 'INSERT INTO miembros_hogar (hogar_id, usuario_id, rol) VALUES (?, ?, \'familiar\')', 'ii', [$hogar_id, $usuario_id]);
+        // Si también había pedido unirse por el QR del detector, esa solicitud ya no hace falta
+        consultar($bd, 'DELETE FROM solicitudes_hogar WHERE hogar_id = ? AND usuario_id = ?', 'ii', [$hogar_id, $usuario_id]);
         consultar(
             $bd,
             'UPDATE invitaciones_hogar SET estado = \'aceptada\', aceptada_por = ?, respondida_en = NOW() WHERE id = ?',
@@ -330,6 +328,8 @@ function texto_accion($accion)
         'invitacion_aceptada'  => 'Aceptó una invitación',
         'invitacion_rechazada' => 'Rechazó una invitación',
         'invitacion_revocada'  => 'Anuló una invitación',
+        'solicitud_aprobada'  => 'Aprobó una solicitud para unirse',
+        'solicitud_rechazada' => 'Rechazó una solicitud para unirse',
         'familiar_quitado'     => 'Quitó a un familiar',
         'familiar_salio'       => 'Salió del hogar',
         'hogar_editado'        => 'Editó los datos del hogar',

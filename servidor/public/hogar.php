@@ -90,6 +90,7 @@ try {
         exit;
     }
     $es_titular = $rol === 'titular';
+    $hogar_nombre = (string) consultar_fila($bd, 'SELECT nombre FROM hogares WHERE id = ?', 'i', [$hogar_id])['nombre'];
 
     if (es_post()) {
         verificar_csrf();
@@ -135,7 +136,7 @@ try {
             } elseif (consultar_fila($bd, 'SELECT id FROM invitaciones_hogar WHERE hogar_id = ? AND para_usuario_id = ? AND estado = \'pendiente\' AND expira_en > NOW()', 'ii', [$hogar_id, $invitado['id']])) {
                 $errores_invitar[] = $invitado['nombre'] . ' ya tiene una invitación pendiente.';
             } elseif (cupos_familia($bd, $hogar_id)['libres'] === 0) {
-                $errores_invitar[] = 'No quedan lugares: el hogar admite ' . MAX_FAMILIARES . ' familiares, contando las invitaciones pendientes. Revoca una o quita a alguien.';
+                $errores_invitar[] = 'No quedan lugares: el hogar admite ' . MAX_MIEMBROS_HOGAR . ' personas contando al titular y las invitaciones pendientes. Anula una invitación o quita a alguien.';
             } else {
                 crear_invitacion_cuenta($bd, $hogar_id, $usuario['id'], (int) $invitado['id'], $invitado['nombre']);
                 avisar('exito', 'Invitaste a ' . $invitado['nombre'] . '. Verá la invitación en su panel y tiene ' . DIAS_INVITACION . ' días para aceptarla.');
@@ -143,7 +144,7 @@ try {
             }
         } elseif ($accion === 'invitar_qr') {
             if (cupos_familia($bd, $hogar_id)['libres'] === 0) {
-                $errores_invitar[] = 'No quedan lugares: el hogar admite ' . MAX_FAMILIARES . ' familiares, contando las invitaciones pendientes. Revoca una o quita a alguien.';
+                $errores_invitar[] = 'No quedan lugares: el hogar admite ' . MAX_MIEMBROS_HOGAR . ' personas contando al titular y las invitaciones pendientes. Anula una invitación o quita a alguien.';
             } else {
                 $nota = texto_formulario('nota', 80);
                 $token = crear_invitacion_qr($bd, $hogar_id, $usuario['id'], $nota);
@@ -155,6 +156,45 @@ try {
             if (revocar_invitacion($bd, (int) ($_POST['invitacion_id'] ?? 0), $hogar_id, $usuario['id'])) {
                 avisar('exito', 'Anulaste la invitación. Su QR ya no sirve.');
             }
+            redirigir('hogar.php?id=' . $hogar_id . '#familia');
+        } elseif ($accion === 'aprobar' || $accion === 'rechazar') {
+            $solicitud_id = (int) ($_POST['solicitud_id'] ?? 0);
+            mysqli_begin_transaction($bd);
+            // Bloquear la fila del hogar evita que dos aprobaciones simultáneas pasen el límite
+            consultar_fila($bd, 'SELECT id FROM hogares WHERE id = ? FOR UPDATE', 'i', [$hogar_id]);
+            $pedido = consultar_fila(
+                $bd,
+                'SELECT s.usuario_id, u.nombre, u.telegram_chat_id FROM solicitudes_hogar s JOIN usuarios u ON u.id = s.usuario_id
+                 WHERE s.id = ? AND s.hogar_id = ?',
+                'ii',
+                [$solicitud_id, $hogar_id]
+            );
+            if (!$pedido) {
+                mysqli_rollback($bd);
+                avisar('info', 'Esa solicitud ya fue revisada.');
+                redirigir('hogar.php?id=' . $hogar_id . '#familia');
+            }
+            // Cuentan los miembros y las invitaciones pendientes (cada una reserva un lugar)
+            if ($accion === 'aprobar' && cupos_familia($bd, $hogar_id)['libres'] === 0) {
+                mysqli_rollback($bd);
+                avisar('error', 'Este hogar ya tiene el máximo de ' . MAX_MIEMBROS_HOGAR . ' personas, contando las invitaciones pendientes. Anula una invitación o quita a alguien para aprobar esta solicitud.');
+                redirigir('hogar.php?id=' . $hogar_id . '#familia');
+            }
+            consultar($bd, 'DELETE FROM solicitudes_hogar WHERE id = ?', 'i', [$solicitud_id]);
+            if ($accion === 'aprobar') {
+                consultar($bd, 'INSERT IGNORE INTO miembros_hogar (hogar_id, usuario_id, rol) VALUES (?, ?, \'familiar\')', 'ii', [$hogar_id, $pedido['usuario_id']]);
+            }
+            registrar_actividad($bd, $hogar_id, $usuario['id'], $accion === 'aprobar' ? 'solicitud_aprobada' : 'solicitud_rechazada', $pedido['nombre']);
+            if ($pedido['telegram_chat_id'] !== null) {
+                encolar($bd, (int) $pedido['usuario_id'], 'telegram', $accion === 'aprobar'
+                    ? '✅ Ya eres parte de <b>' . h($hogar_nombre) . '</b>. Desde ahora recibirás sus alertas de gas.'
+                        . (url_base() !== '' ? "\n\n" . url_base() . '/hogar.php?id=' . $hogar_id : '')
+                    : 'El titular de <b>' . h($hogar_nombre) . '</b> no aprobó tu solicitud para unirte.');
+            }
+            mysqli_commit($bd);
+            avisar('exito', $accion === 'aprobar'
+                ? 'Aprobaste a ' . $pedido['nombre'] . '. Ya puede ver este hogar desde su cuenta.'
+                : 'Rechazaste la solicitud de ' . $pedido['nombre'] . '.');
             redirigir('hogar.php?id=' . $hogar_id . '#familia');
         } elseif ($accion === 'quitar') {
             $otro = (int) ($_POST['usuario_id'] ?? 0);
@@ -237,6 +277,14 @@ try {
         $qr_nuevo['enlace'] = url_base(true) . '/invitacion.php?t=' . $qr_nuevo['token'];
     }
     unset($_SESSION['qr_nuevo']);
+    $solicitudes = $es_titular ? consultar_todas(
+        $bd,
+        'SELECT s.id, u.nombre, u.email, UNIX_TIMESTAMP(s.creado_en) AS creado_ts
+         FROM solicitudes_hogar s JOIN usuarios u ON u.id = s.usuario_id
+         WHERE s.hogar_id = ? ORDER BY s.creado_en',
+        'i',
+        [$hogar_id]
+    ) : [];
     $ahora = (int) mysqli_fetch_row(mysqli_query($bd, 'SELECT UNIX_TIMESTAMP()'))[0];
 } catch (mysqli_sql_exception $error) {
     registrar_error('hogar', $error);
@@ -322,6 +370,29 @@ encabezado($hogar['nombre'], $usuario, 'panel');
                 </li>
             <?php endforeach; ?>
             </ul>
+            <p class="tenue"><?= count($miembros) ?> de <?= MAX_MIEMBROS_HOGAR ?> personas, contando al titular.</p>
+
+            <?php if ($solicitudes): ?>
+            <h3>Solicitudes para unirse (<?= count($solicitudes) ?>)</h3>
+            <p class="tenue">Escanearon el código QR de uno de tus detectores. Aprueba solo a personas que conozcas.<?= $cupos['libres'] === 0 ? ' No quedan lugares: anula una invitación o quita a alguien para aprobar.' : '' ?></p>
+            <ul class="lista-filas">
+            <?php foreach ($solicitudes as $pedido): ?>
+                <li>
+                    <div class="fila-principal">
+                        <span class="fila-titulo"><?= e($pedido['nombre']) ?></span>
+                        <span class="tenue"><?= e($pedido['email']) ?> · <?= e(date('d/m H:i', (int) $pedido['creado_ts'])) ?></span>
+                    </div>
+                    <form method="post" class="acciones">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="solicitud_id" value="<?= (int) $pedido['id'] ?>">
+                        <button type="submit" name="accion" value="aprobar" class="boton boton-principal boton-chico"<?= $cupos['libres'] === 0 ? ' disabled' : '' ?>>Aprobar</button>
+                        <button type="submit" name="accion" value="rechazar" class="boton boton-peligro boton-chico" onclick="return confirm('¿Rechazar esta solicitud?');">Rechazar</button>
+                    </form>
+                </li>
+            <?php endforeach; ?>
+            </ul>
+            <?php endif; ?>
+
 
         </section>
 <?php if ($es_titular): ?>
@@ -329,7 +400,7 @@ encabezado($hogar['nombre'], $usuario, 'panel');
     <h2>Invitaciones QR</h2>
             <h3 id="invitar">Invitar a un familiar</h3>
             <p class="tenue">
-                <?= (int) $cupos['familiares'] ?> de <?= (int) MAX_FAMILIARES ?> familiares<?= $cupos['pendientes'] ? ' · ' . (int) $cupos['pendientes'] . ' invitación(es) pendiente(s)' : '' ?>.
+                <?= (int) $cupos['miembros'] ?> de <?= (int) MAX_MIEMBROS_HOGAR ?> personas<?= $cupos['pendientes'] ? ' · ' . (int) $cupos['pendientes'] . ' invitación(es) pendiente(s)' : '' ?>.
                 Cada invitación sirve para una persona, vence en <?= (int) DIAS_INVITACION ?> días y podrá ver el estado del hogar, sin hacer cambios.
             </p>
             <?php errores_formulario($errores_invitar); ?>

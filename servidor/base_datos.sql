@@ -54,6 +54,20 @@ CREATE TABLE IF NOT EXISTS miembros_hogar (
     CONSTRAINT fk_miembros_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Solicitudes para unirse a un hogar: quien escanea el QR de un equipo que ya
+-- tiene hogar queda aquí hasta que el titular la apruebe o la rechace.
+CREATE TABLE IF NOT EXISTS solicitudes_hogar (
+    id               INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    hogar_id         INT UNSIGNED     NOT NULL,
+    usuario_id       INT UNSIGNED     NOT NULL,
+    creado_en        TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_solicitudes_hogar_usuario (hogar_id, usuario_id),
+    INDEX idx_solicitudes_usuario (usuario_id),
+    CONSTRAINT fk_solicitudes_hogar FOREIGN KEY (hogar_id) REFERENCES hogares (id) ON DELETE CASCADE,
+    CONSTRAINT fk_solicitudes_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ---------- Equipos ----------
 -- El administrador los da de alta; el cliente los vincula a su hogar con el código de la caja.
 CREATE TABLE IF NOT EXISTS dispositivos (

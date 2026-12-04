@@ -53,7 +53,7 @@ function encabezado($titulo, $usuario = null, $activo = '', $clase_body = '')
     <meta name="color-scheme" content="light dark">
     <link rel="icon" type="image/png" href="img/favicon.png">
     <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-    <link rel="stylesheet" href="css/estilos.css">
+    <link rel="stylesheet" href="css/estilos.css?v=<?= (int)@filemtime(__DIR__ . '/public/css/estilos.css') ?>">
 </head>
 <body class="<?= e($clase_body) ?>" data-vista="<?= e(vista_actual_nombre()) ?>">
 <?php iconos(); ?>
@@ -308,7 +308,7 @@ function pie($scripts = [])
     $todos = array_values(array_unique(array_merge($scripts, ['js/preguntas.js', 'js/ayuda.js', 'js/interacciones.js'])));
     foreach ($todos as $script):
 ?>
-<script src="<?= e($script) ?>"></script>
+<script src="<?= e($script) ?>?v=<?= (int)@filemtime(__DIR__ . '/public/' . $script) ?>"></script>
 <?php endforeach; ?>
 </body>
 </html>
