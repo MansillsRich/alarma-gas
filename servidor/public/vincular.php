@@ -24,7 +24,8 @@ function datos_solicitud($bd, $usuario_id, $hogar_id, $codigo)
     $fila = consultar_fila(
         $bd,
         'SELECT h.id, h.nombre,
-                (SELECT COUNT(*) FROM miembros_hogar WHERE hogar_id = h.id) AS miembros,
+                (SELECT COUNT(*) FROM miembros_hogar WHERE hogar_id = h.id)
+                + (SELECT COUNT(*) FROM invitaciones_hogar WHERE hogar_id = h.id AND estado = \'pendiente\' AND expira_en > NOW()) AS miembros,
                 (SELECT COUNT(*) FROM solicitudes_hogar WHERE hogar_id = h.id AND usuario_id = ?) AS pendiente
          FROM hogares h WHERE h.id = ?',
         'ii',

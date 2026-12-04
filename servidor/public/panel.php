@@ -5,12 +5,14 @@
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
 require_once __DIR__ . '/../equipos.php';
+require_once __DIR__ . '/../familia.php';
 
 $usuario = exigir_sesion();
 
 try {
     $bd = conectar_bd();
     $datos = hogares_con_equipos($bd, $usuario['id']);
+    $invitaciones = invitaciones_para_mi($bd, $usuario['id']);
     // Solicitudes por aprobar en mis hogares y las mías que siguen en espera
     $por_aprobar = consultar_todas(
         $bd,
@@ -67,6 +69,25 @@ encabezado('Mis hogares', $usuario, 'panel');
     </div>
 </header>
 
+<?php foreach ($invitaciones as $inv): ?>
+<section class="tarjeta invitacion-pendiente" aria-label="Invitación familiar">
+    <p><strong><?= e($inv['creador_nombre'] ?: 'Un titular') ?></strong> te invita a sumarte como familiar a <strong><?= e($inv['hogar_nombre']) ?></strong>. Vence el <?= e(date('d/m', (int) $inv['expira_ts'])) ?>.</p>
+    <div class="acciones">
+        <form method="post" action="invitacion.php">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="invitacion_id" value="<?= (int) $inv['id'] ?>">
+            <input type="hidden" name="accion" value="aceptar">
+            <button type="submit" class="boton boton-principal boton-chico">Aceptar</button>
+        </form>
+        <form method="post" action="invitacion.php">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="invitacion_id" value="<?= (int) $inv['id'] ?>">
+            <input type="hidden" name="accion" value="rechazar">
+            <button type="submit" class="boton boton-chico">Rechazar</button>
+        </form>
+    </div>
+</section>
+<?php endforeach; ?>
 <?php foreach ($por_aprobar as $pendiente): ?>
 <p class="aviso aviso-info" role="status">
     <?= (int) $pendiente['n'] === 1 ? 'Hay 1 persona que pide' : 'Hay ' . (int) $pendiente['n'] . ' personas que piden' ?>
@@ -99,7 +120,7 @@ encabezado('Mis hogares', $usuario, 'panel');
                 <div>
                     <h2 id="hogar-<?= (int) $hogar['id'] ?>"><?= e($hogar['nombre']) ?></h2>
                     <p class="subtitulo">
-                        <?= $hogar['persona_nombre'] ? 'Vive aquí: <strong>' . e($hogar['persona_nombre']) . '</strong> · ' : '' ?>
+                        <?= $hogar['persona_nombre'] ? 'Vive aquí: <a href="persona.php?hogar=' . (int) $hogar['id'] . '"><strong>' . e($hogar['persona_nombre']) . '</strong></a> · ' : '' ?>
                         <?= $hogar['rol'] === 'titular' ? 'Titular' : 'Familiar' ?>
                     </p>
                 </div>

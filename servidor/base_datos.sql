@@ -224,3 +224,89 @@ CREATE INDEX IF NOT EXISTS idx_usuarios_google ON usuarios (google_id);
 -- pudo registrarla con el correo de otra persona para quedarse con su acceso.
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_verificado TINYINT(1) NOT NULL DEFAULT 0;
 UPDATE usuarios SET correo_verificado = 1 WHERE google_id IS NOT NULL AND correo_verificado = 0;
+-- ---------- P16: persona cuidada, invitaciones familiares, novedades y actividad ----------
+
+-- Foto de perfil de cada cuenta (nombre de archivo aleatorio dentro de DIR_FOTOS)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS foto VARCHAR(40) NULL;
+
+-- Ficha de la persona cuidada: una por hogar, sin cuenta propia.
+-- Nombre, teléfono, dirección y notas generales siguen en hogares (los usan los avisos).
+-- Va en una tabla aparte para que la información médica no viaje en SELECT * FROM hogares
+-- ni en hogares_con_equipos(), que se envía a n8n.
+CREATE TABLE IF NOT EXISTS personas_cuidadas (
+    hogar_id          INT UNSIGNED     NOT NULL,
+    correo            VARCHAR(190)     NULL,               -- correo de contacto (no es una cuenta)
+    foto              VARCHAR(40)      NULL,
+    movilidad         VARCHAR(160)     NULL,               -- "Usa bastón": puede ir en la alerta
+    info_emergencia   VARCHAR(300)     NULL,               -- breve: va en la alerta de Telegram
+    notas_emergencia  VARCHAR(1000)    NULL,               -- detalle: solo en la plataforma
+    alergias          VARCHAR(500)     NULL,               -- nunca sale de la plataforma
+    medicamentos      VARCHAR(500)     NULL,               -- nunca sale de la plataforma
+    salud_visible     TINYINT(1)       NOT NULL DEFAULT 1, -- 0: alergias y medicamentos solo los ve el titular
+    actualizado_por   INT UNSIGNED     NULL,
+    actualizado_en    TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (hogar_id),
+    CONSTRAINT fk_persona_hogar FOREIGN KEY (hogar_id) REFERENCES hogares (id) ON DELETE CASCADE,
+    CONSTRAINT fk_persona_editor FOREIGN KEY (actualizado_por) REFERENCES usuarios (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Invitaciones para sumarse a un hogar como familiar. Independientes de la vinculación de equipos.
+--  - Por QR: token aleatorio de 256 bits; aquí solo su SHA-256 (token_hash), para_usuario_id NULL.
+--  - Por correo a una cuenta existente: para_usuario_id, token_hash NULL; la acepta desde su panel.
+-- "Vencida" no se guarda: es una pendiente con expira_en <= NOW().
+CREATE TABLE IF NOT EXISTS invitaciones_hogar (
+    id                INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    hogar_id          INT UNSIGNED     NOT NULL,
+    token_hash        CHAR(64)         NULL,
+    para_usuario_id   INT UNSIGNED     NULL,
+    nota              VARCHAR(80)      NULL,               -- "Para Pedro": solo la ve el titular
+    estado            ENUM('pendiente','aceptada','rechazada','revocada') NOT NULL DEFAULT 'pendiente',
+    creada_por        INT UNSIGNED     NULL,
+    creada_en         TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expira_en         TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- la aplicación la fija en +7 días
+    aceptada_por      INT UNSIGNED     NULL,
+    respondida_en     TIMESTAMP        NULL,               -- aceptada o rechazada
+    revocada_por      INT UNSIGNED     NULL,
+    revocada_en       TIMESTAMP        NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_invitaciones_token (token_hash),
+    INDEX idx_invitaciones_hogar (hogar_id, estado),
+    INDEX idx_invitaciones_para (para_usuario_id, estado),
+    -- Exactamente uno de los dos: invitación por QR o para una cuenta
+    CONSTRAINT ck_invitacion_tipo CHECK ((token_hash IS NULL) <> (para_usuario_id IS NULL)),
+    CONSTRAINT fk_invitacion_hogar FOREIGN KEY (hogar_id) REFERENCES hogares (id) ON DELETE CASCADE,
+    CONSTRAINT fk_invitacion_para FOREIGN KEY (para_usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE,
+    CONSTRAINT fk_invitacion_creador FOREIGN KEY (creada_por) REFERENCES usuarios (id) ON DELETE SET NULL,
+    CONSTRAINT fk_invitacion_aceptante FOREIGN KEY (aceptada_por) REFERENCES usuarios (id) ON DELETE SET NULL,
+    CONSTRAINT fk_invitacion_revocador FOREIGN KEY (revocada_por) REFERENCES usuarios (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Bitácora familiar: visitas, observaciones y novedades sobre la persona cuidada
+CREATE TABLE IF NOT EXISTS novedades_hogar (
+    id                INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    hogar_id          INT UNSIGNED     NOT NULL,
+    usuario_id        INT UNSIGNED     NULL,
+    tipo              ENUM('visita','observacion','novedad') NOT NULL DEFAULT 'observacion',
+    texto             VARCHAR(1000)    NOT NULL,
+    ocurrido_en       TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    creado_en         TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    INDEX idx_novedades_hogar (hogar_id, ocurrido_en),
+    CONSTRAINT fk_novedad_hogar FOREIGN KEY (hogar_id) REFERENCES hogares (id) ON DELETE CASCADE,
+    CONSTRAINT fk_novedad_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Registro de cambios importantes. Sin claves foráneas: debe sobrevivir aunque se borre
+-- el hogar o la cuenta. El detalle nunca lleva información médica.
+CREATE TABLE IF NOT EXISTS registro_actividad (
+    id                INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+    hogar_id          INT UNSIGNED     NULL,
+    usuario_id        INT UNSIGNED     NULL,
+    accion            VARCHAR(40)      NOT NULL,
+    detalle           VARCHAR(255)     NULL,
+    ip                VARCHAR(45)      NULL,
+    creado_en         TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    INDEX idx_actividad_hogar (hogar_id, id),
+    INDEX idx_actividad_fecha (creado_en)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

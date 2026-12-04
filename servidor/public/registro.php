@@ -13,7 +13,9 @@ $nombre = '';
 $email = '';
 $volver = destino_seguro($_GET['volver'] ?? $_POST['volver'] ?? '');
 $activando = str_starts_with($volver, '/vincular.php');
-$enlace_google = 'google_auth.php' . ($activando ? '?volver=' . rawurlencode($volver) : '');
+$invitado = str_starts_with($volver, '/invitacion.php');
+$con_destino = $activando || $invitado;
+$enlace_google = 'google_auth.php' . ($con_destino ? '?volver=' . rawurlencode($volver) : '');
 
 if (REGISTRO_ABIERTO && es_post()) {
     verificar_csrf();
@@ -50,8 +52,8 @@ if (REGISTRO_ABIERTO && es_post()) {
                 $id = (int) mysqli_insert_id($bd);
                 abrir_sesion(['id' => $id, 'email' => $email, 'nombre' => $nombre, 'es_admin' => 0]);
                 recordar_sesion($bd, $id);
-                if ($activando) {
-                    avisar('exito', 'Cuenta creada. Ahora agrega tu detector.');
+                if ($con_destino) {
+                    avisar('exito', $activando ? 'Cuenta creada. Ahora agrega tu detector.' : 'Cuenta creada. Ahora acepta la invitación.');
                     redirigir($volver);
                 }
                 avisar('exito', 'Cuenta creada. Ahora registra tu primer hogar.');
@@ -77,7 +79,7 @@ encabezado('Crear cuenta', null, '', 'pagina-acceso');
             <?php if (!REGISTRO_ABIERTO): ?>
             <p class="auth-subtitulo">El registro público está cerrado por ahora. Solicita acceso al administrador.</p>
             <?php else: ?>
-            <p class="auth-subtitulo"><?= $activando ? 'Crea tu cuenta para terminar de activar el detector de tu caja.' : 'Protege y monitorea tu hogar desde cualquier dispositivo.' ?></p>
+            <p class="auth-subtitulo"><?= $activando ? 'Crea tu cuenta para terminar de activar el detector de tu caja.' : ($invitado ? 'Crea tu cuenta para sumarte al hogar que te invitó.' : 'Protege y monitorea tu hogar desde cualquier dispositivo.') ?></p>
             <?php endif; ?>
         </header>
 
@@ -102,7 +104,7 @@ encabezado('Crear cuenta', null, '', 'pagina-acceso');
 
         <form method="post" class="auth-formulario" novalidate>
             <?= campo_csrf() ?>
-            <?php if ($activando): ?><input type="hidden" name="volver" value="<?= e($volver) ?>"><?php endif; ?>
+            <?php if ($con_destino): ?><input type="hidden" name="volver" value="<?= e($volver) ?>"><?php endif; ?>
 
             <div class="auth-campo">
                 <label for="nombre">Nombre completo</label>
@@ -130,7 +132,7 @@ encabezado('Crear cuenta', null, '', 'pagina-acceso');
 
         <footer class="auth-pie">
             <span>¿Ya tienes una cuenta?</span>
-            <a href="<?= e('login.php' . ($activando ? '?volver=' . rawurlencode($volver) : '')) ?>">Inicia sesión</a>
+            <a href="<?= e('login.php' . ($con_destino ? '?volver=' . rawurlencode($volver) : '')) ?>">Inicia sesión</a>
         </footer>
     </div>
 </section>

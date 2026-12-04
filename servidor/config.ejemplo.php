@@ -29,6 +29,7 @@ define('MAX_MIEMBROS_HOGAR', 6);    // personas por hogar, contando al titular (
 // define('URL_PUBLICA', 'https://tu-nombre.duckdns.org');  // para los enlaces de mensajes y etiquetas QR
 // define('MINUTOS_DESCONEXION', 5);                // sin datos por este tiempo -> aviso de equipo sin conexión
 // define('DIAS_LECTURAS', 30);                   // días de lecturas que se guardan (bot.php borra las más antiguas)
+// define('DIR_FOTOS', '/var/lib/alarma-gas/fotos');  // fotos de perfil (www-data debe poder escribir)
 // define('CALLMEBOT_VOZ', 'es-US-Standard-A');     // voz de respaldo en CallMeBot si no hay Twilio
 // define('SOPORTE_CHAT_ID', -1001234567890);      // chat (grupo o persona) que atiende el soporte en vivo
 

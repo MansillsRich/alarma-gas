@@ -80,6 +80,12 @@ if (!defined('MINUTOS_DESCONEXION')) {
 if (!defined('DIAS_LECTURAS')) {
     define('DIAS_LECTURAS', 30);         // bot.php borra las lecturas más antiguas que esto (eventos y avisos se conservan)
 }
+if (!defined('DIR_FOTOS')) {
+    define('DIR_FOTOS', '/var/lib/alarma-gas/fotos');   // fotos de perfil: fuera del repositorio y de public/
+}
+if (!defined('FOTO_MAX_MB')) {
+    define('FOTO_MAX_MB', 8);            // tamaño máximo de la foto que se sube (se guarda reducida)
+}
 if (!defined('SOPORTE_CHAT_ID')) {
     define('SOPORTE_CHAT_ID', 0);        // chat de Telegram que atiende el soporte en vivo (0 = apagado)
 }

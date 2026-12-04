@@ -250,6 +250,10 @@ function construir_guion_llamada($equipo, $datos = [], $hora = null)
         $partes[] = 'Teléfono de contacto del hogar: ' . telefono_hablado($persona_telefono) . '.';
     }
 
+    if (trim((string) ($equipo['movilidad'] ?? '')) !== '' || trim((string) ($equipo['info_emergencia'] ?? '')) !== '') {
+        $partes[] = 'La información de emergencia de la persona está en el mensaje de Telegram y en la plataforma.';
+    }
+
     $partes[] = 'Instrucciones de seguridad: abrir puertas y ventanas de inmediato, no encender luces, interruptores ni fuego, cerrar la llave de paso del gas solo si es seguro hacerlo, y si nadie responde o la fuga continúa, llamar a Bomberos al 132.';
 
     return implode(' ', $partes);
@@ -310,13 +314,39 @@ function numero($valor)
 // Los reinicios solo a quien activó los avisos informativos.
 const EVENTOS_SIEMPRE = ['alarma', 'gas_normal', 'alarma_cortada', 'desconexion', 'conexion'];
 
+// Quién vive ahí y lo que necesita saber quien acuda (P16). Solo movilidad e información clave:
+// alergias, medicamentos y notas de emergencia nunca salen de la plataforma (Telegram es un tercero).
+function bloque_persona_alerta($equipo)
+{
+    $lineas = [];
+    if (trim((string) ($equipo['persona_nombre'] ?? '')) !== '') {
+        $lineas[] = '👤 Persona en casa: <b>' . h($equipo['persona_nombre']) . '</b>';
+    }
+    if (trim((string) ($equipo['movilidad'] ?? '')) !== '') {
+        $lineas[] = 'Movilidad: ' . h($equipo['movilidad']);
+    }
+    if (trim((string) ($equipo['info_emergencia'] ?? '')) !== '') {
+        $lineas[] = 'Importante: ' . h(preg_replace('/\s+/u', ' ', $equipo['info_emergencia']));
+    }
+    return $lineas ? "\n" . implode("\n", $lineas) . "\n" : '';
+}
+
+// Enlace a la ficha completa: pide iniciar sesión y solo la ven los miembros del hogar
+function enlace_ficha_emergencia($equipo)
+{
+    return url_base() !== '' ? "\nFicha de emergencia: " . url_base() . '/persona.php?hogar=' . (int) $equipo['hogar_id'] : '';
+}
+
 // Pone en la cola los avisos de un evento para todos los miembros del hogar del equipo
 function avisar_evento($bd, $serial, $tipo, $datos = [])
 {
     $equipo = consultar_fila(
         $bd,
-        'SELECT d.id, d.nombre, d.hogar_id, h.nombre AS hogar_nombre, h.persona_nombre, h.persona_telefono
-         FROM dispositivos d JOIN hogares h ON h.id = d.hogar_id WHERE d.serial = ?',
+        'SELECT d.id, d.nombre, d.hogar_id, h.nombre AS hogar_nombre, h.persona_nombre, h.persona_telefono,
+                p.movilidad, p.info_emergencia
+         FROM dispositivos d JOIN hogares h ON h.id = d.hogar_id
+         LEFT JOIN personas_cuidadas p ON p.hogar_id = h.id
+         WHERE d.serial = ?',
         's',
         [$serial]
     );
@@ -331,12 +361,14 @@ function avisar_evento($bd, $serial, $tipo, $datos = [])
 
     if ($tipo === 'alarma') {
         $texto = "⚠️ <b>ALERTA DE GAS</b>\n<b>" . h($lugar) . "</b>\n"
-            . 'El detector marca gas sobre el umbral (nivel ' . numero($datos['gas'] ?? 0) . '; alerta desde ' . numero($datos['umbral'] ?? 0) . ") a las $hora.\n\n"
+            . 'El detector marca gas sobre el umbral (nivel ' . numero($datos['gas'] ?? 0) . '; alerta desde ' . numero($datos['umbral'] ?? 0) . ") a las $hora.\n"
+            . bloque_persona_alerta($equipo) . "\n"
             . 'Si hay alguien en casa: abrir puertas y ventanas, no encender luces ni fuego y cerrar la llave del gas si es seguro. '
             . 'Si no responde, llamar a Bomberos (132).';
         if ($equipo['persona_telefono']) {
             $texto .= "\nLlamar a " . h($equipo['persona_nombre'] ?: 'la casa') . ': ' . h($equipo['persona_telefono']);
         }
+        $texto .= enlace_ficha_emergencia($equipo);
         if (empty($datos['sin_llamada'])) {
             $llamada = twilio_configurado()
                 ? construir_guion_llamada($equipo, $datos, $hora)
@@ -349,7 +381,8 @@ function avisar_evento($bd, $serial, $tipo, $datos = [])
     } elseif ($tipo === 'alarma_cortada') {
         $duracion = isset($datos['minutos']) ? ' (la alerta llevaba ' . $datos['minutos'] . ' min)' : '';
         $texto = '⚠️ <b>Alerta sin confirmar</b> en ' . h($lugar) . ": el detector se reinició a las $hora durante una alerta de gas" . $duracion . '. '
-            . 'Está calentando el sensor unos 2 minutos y volverá a avisar si el gas sigue alto. Si hay alguien en casa, que revise.';
+            . 'Está calentando el sensor unos 2 minutos y volverá a avisar si el gas sigue alto. Si hay alguien en casa, que revise.'
+            . "\n" . bloque_persona_alerta($equipo) . enlace_ficha_emergencia($equipo);
     } elseif ($tipo === 'reinicio') {
         $texto = '🔄 El detector de ' . h($lugar) . " se reinició a las $hora (posible corte de luz). Está calentando el sensor.";
     } elseif ($tipo === 'desconexion') {

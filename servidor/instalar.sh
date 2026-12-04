@@ -58,7 +58,7 @@ paso "2/7 Paquetes del sistema (Apache, PHP, MariaDB) y actualizaciones de segur
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get upgrade -y -q
-apt-get install -y -q apache2 php libapache2-mod-php php-mysql php-mbstring php-cli mariadb-server curl git openssl
+apt-get install -y -q apache2 php libapache2-mod-php php-mysql php-mbstring php-cli php-gd mariadb-server curl git openssl
 
 # ---------------------------------------------------------------------
 paso "3/7 Broker EMQX"
@@ -116,6 +116,13 @@ else
 fi
 chown "$DUENO":www-data "$CONFIG"
 chmod 640 "$CONFIG"
+
+# Fotos de perfil (P16): fuera del repositorio y de public/; solo Apache las lee y escribe
+install -d -o www-data -g www-data -m 750 /var/lib/alarma-gas/fotos
+# Fotos de celular de hasta 8 MB (se guardan reducidas a 400x400)
+for ini_dir in /etc/php/*/apache2/conf.d; do
+    printf 'upload_max_filesize = 8M\npost_max_size = 10M\n' > "$ini_dir/99-alarma-gas.ini"
+done
 php "$SERVIDOR_DIR/migrar.php"
 
 # ---------------------------------------------------------------------

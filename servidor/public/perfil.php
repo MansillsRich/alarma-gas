@@ -5,6 +5,8 @@
 require_once __DIR__ . '/../plantilla.php';
 require_once __DIR__ . '/../avisos.php';
 require_once __DIR__ . '/../passkeys.php';
+require_once __DIR__ . '/../familia.php';
+require_once __DIR__ . '/../fotos.php';
 
 $usuario = exigir_sesion();
 $errores_datos = [];
@@ -26,7 +28,22 @@ try {
         verificar_csrf();
         $accion = $_POST['accion'] ?? '';
 
-        if ($accion === 'datos') {
+        if ($accion === 'foto' || $accion === 'quitar_foto') {
+            $anterior = consultar_fila($bd, 'SELECT foto FROM usuarios WHERE id = ?', 'i', [$usuario['id']])['foto'] ?? null;
+            $nueva = null;
+            if ($accion === 'foto') {
+                [$nueva, $error_foto] = guardar_foto_subida('foto');
+                if ($error_foto) {
+                    avisar('error', $error_foto);
+                    redirigir('perfil.php');
+                }
+            }
+            consultar($bd, 'UPDATE usuarios SET foto = ? WHERE id = ?', 'si', [$nueva, $usuario['id']]);
+            borrar_foto($anterior);
+            registrar_actividad($bd, null, $usuario['id'], 'foto_cambiada', $nueva ? 'Foto de su perfil' : 'Quitó la foto de su perfil');
+            avisar('exito', $nueva ? 'Actualizamos tu foto.' : 'Quitamos tu foto.');
+            redirigir('perfil.php');
+        } elseif ($accion === 'datos') {
             $nombre = texto_formulario('nombre', 80);
             $telefono = texto_formulario('telefono', 30);
             $solo_digitos = preg_replace('/[\s().-]+/u', '', $telefono);
@@ -213,7 +230,7 @@ try {
 
     $perfil = consultar_fila(
         $bd,
-        'SELECT email, nombre, telefono, creado_en, telegram_chat_id, telegram_usuario, aviso_informativo, aviso_llamada,
+        'SELECT email, nombre, telefono, foto, creado_en, telegram_chat_id, telegram_usuario, aviso_informativo, aviso_llamada,
                 aviso_resumen, resumen_hora,
                 IF(telegram_token_creado >= NOW() - INTERVAL 30 MINUTE, telegram_token, NULL) AS telegram_token
          FROM usuarios WHERE id = ?',
@@ -231,6 +248,14 @@ try {
         $bd,
         'SELECT id, nombre, UNIX_TIMESTAMP(creado_en) AS creado_ts, UNIX_TIMESTAMP(ultimo_uso) AS uso_ts
          FROM passkeys WHERE usuario_id = ? ORDER BY id DESC',
+        'i',
+        [$usuario['id']]
+    );
+    // Mis hogares y mi rol en cada uno (para distinguir mis datos de los de la persona cuidada)
+    $mis_hogares = consultar_todas(
+        $bd,
+        'SELECT h.id, h.nombre, h.persona_nombre, m.rol FROM miembros_hogar m JOIN hogares h ON h.id = m.hogar_id
+         WHERE m.usuario_id = ? ORDER BY m.rol DESC, h.nombre',
         'i',
         [$usuario['id']]
     );
@@ -260,9 +285,57 @@ $enlace_tg = ($bot_listo && $perfil['telegram_token']) ? 'https://t.me/' . TELEG
 encabezado('Perfil', $usuario, 'perfil');
 ?>
 <header class="pagina-cabecera">
-    <h1>Perfil</h1>
-    <p class="subtitulo"><?= e($perfil['email']) ?></p>
+    <p class="etiqueta-seccion">Mi perfil</p>
+    <div class="persona-cabecera">
+        <?= avatar_html($perfil['nombre'], url_foto('u', $usuario['id'], $perfil['foto']), 'avatar-grande') ?>
+        <div>
+            <h1><?= e($perfil['nombre']) ?></h1>
+            <p class="subtitulo"><?= e($perfil['email']) ?><?= $perfil['telefono'] ? ' · ' . e($perfil['telefono']) : '' ?></p>
+        </div>
+    </div>
 </header>
+
+<?php if (fotos_disponibles()): ?>
+<section class="tarjeta">
+    <h2>Mi foto</h2>
+    <form method="post" enctype="multipart/form-data" class="formulario formulario-foto">
+        <?= campo_csrf() ?>
+        <input type="hidden" name="accion" value="foto">
+        <label for="foto">Foto de perfil <span class="opcional">(JPG, PNG o WebP, hasta <?= (int) FOTO_MAX_MB ?> MB)</span></label>
+        <input id="foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp" required>
+        <button type="submit" class="boton boton-chico">Subir foto</button>
+    </form>
+    <?php if ($perfil['foto']): ?>
+    <form method="post" onsubmit="return confirm('¿Quitar la foto?');">
+        <?= campo_csrf() ?>
+        <input type="hidden" name="accion" value="quitar_foto">
+        <button type="submit" class="enlace-boton">Quitar foto</button>
+    </form>
+    <?php endif; ?>
+    <p class="ayuda">La foto se guarda reducida y sin datos de ubicación. Solo la ven tú y las personas de tus hogares.</p>
+</section>
+<?php endif; ?>
+
+<section class="tarjeta">
+    <h2>Mis hogares</h2>
+    <?php if (!$mis_hogares): ?>
+    <p class="tenue">Todavía no perteneces a ningún hogar.</p>
+    <?php endif; ?>
+    <ul class="lista-filas">
+    <?php foreach ($mis_hogares as $h): ?>
+        <li>
+            <div class="fila-principal">
+                <a class="fila-titulo" href="hogar.php?id=<?= (int) $h['id'] ?>"><?= e($h['nombre']) ?></a>
+                <span class="tenue">
+                    <?= $h['rol'] === 'titular' ? 'Titular: administras el hogar' : 'Familiar: ves el estado y recibes alertas' ?>
+                    <?php if ($h['persona_nombre']): ?> · cuidas a <a href="persona.php?hogar=<?= (int) $h['id'] ?>"><?= e($h['persona_nombre']) ?></a><?php endif; ?>
+                </span>
+            </div>
+            <span class="insignia<?= $h['rol'] === 'titular' ? ' insignia-ok' : '' ?>"><?= $h['rol'] === 'titular' ? 'Titular' : 'Familiar' ?></span>
+        </li>
+    <?php endforeach; ?>
+    </ul>
+</section>
 
 <div class="columnas">
     <section class="tarjeta">
