@@ -77,6 +77,27 @@
 
 ---
 
+### Cuidado familiar compartido (P16)
+- **Persona cuidada sin cuenta propia:** cada hogar tiene un perfil (`persona.php`) con foto, contacto, movilidad, información clave y notas de emergencia, alergias y medicamentos. Lo ven todos los miembros; solo el titular lo edita y decide si los familiares ven alergias y medicamentos.
+- **Invitaciones familiares por QR** (`invitacion.php`), independientes del QR de los detectores: token aleatorio de 256 bits (la base guarda solo su SHA-256), una persona por invitación, vencen en 7 días y el titular puede anularlas. También se puede invitar al correo de una cuenta existente, que la acepta o rechaza desde su panel.
+- **Hasta 4 familiares** además del titular, contando las invitaciones pendientes (se vuelve a comprobar al aceptar, con el hogar bloqueado).
+- **Bitácora familiar:** visitas, observaciones y novedades que registra cualquier miembro.
+- **Registro de actividad** (`registro_actividad`): invitaciones, altas, salidas, ediciones, fotos y equipos; el titular lo ve en "Actividad reciente". Nunca guarda datos médicos.
+- **Fotos de perfil** (persona cuidada y familiares): se valida el contenido real, se reducen a 400×400 JPEG sin EXIF (sin GPS), se guardan fuera de `public/` en `/var/lib/alarma-gas/fotos` y solo se entregan por `foto.php` a miembros del mismo hogar.
+- **Alertas:** la alerta de gas identifica a la persona en casa e incluye su movilidad e información clave. Alergias, medicamentos y notas nunca salen de la plataforma, y la llamada telefónica no lleva datos de la persona (en Twilio Trial el guion viaja por Twimlets).
+- **Página del hogar en secciones:** Información del hogar, Persona cuidada, Familiares vinculados, Invitaciones QR, Equipos detectores y Configuración.
+
+| Acción | Titular | Familiar |
+|---|---|---|
+| Ver estado, persona cuidada y bitácora; recibir alertas | Sí | Sí |
+| Ver alergias y medicamentos | Sí | Si el titular lo permite |
+| Escribir en la bitácora | Sí | Sí (borra solo lo suyo) |
+| Editar persona cuidada, hogar y equipos | Sí | No |
+| Invitar, anular invitaciones y quitar familiares | Sí | No |
+| Ver la actividad del hogar | Sí | No |
+
+---
+
 ## 3. Stack Tecnológico
 
 | Capa | Tecnologías |
@@ -124,9 +145,12 @@ alarma-gas/
     ├── avisos.php                            # Telegram, Twilio Voice, CallMeBot y resúmenes
     ├── asistente.php                         # Motor compartido de consultas (Web, Telegram y n8n)
     ├── bot.php                               # Demonio systemd (alarma-gas-bot)
+    ├── familia.php                           # P16: invitaciones, persona cuidada, bitácora y registro de actividad
+    ├── fotos.php                             # P16: validación, limpieza EXIF y guardado de fotos
     └── public/                               # DocumentRoot público de Apache
         ├── login.php, registro.php, salir.php, google_auth.php, passkey.php
         ├── panel.php, hogar.php, vincular.php, dispositivo.php, perfil.php
+        ├── persona.php, invitacion.php, foto.php  # P16: persona cuidada, invitaciones familiares y fotos protegidas
         ├── admin.php, etiqueta.php
         ├── api.php, asistente_api.php, soporte.php, n8n_api.php
         ├── ingest.php, emqx_auth.php, emqx_acl.php
@@ -158,6 +182,16 @@ ssh emqx
 cd /var/www/alarma-gas
 bash servidor/actualizar.sh
 ```
+
+### Pasos únicos para activar P16 en una instancia existente
+`actualizar.sh` aplica el código y las tablas nuevas (solo se agregan; no se modifica ni borra nada existente). Para las fotos hace falta además, una sola vez:
+```bash
+sudo apt install php-gd
+sudo install -d -o www-data -g www-data -m 750 /var/lib/alarma-gas/fotos
+printf 'upload_max_filesize = 8M\npost_max_size = 10M\n' | sudo tee /etc/php/*/apache2/conf.d/99-alarma-gas.ini
+sudo systemctl restart apache2
+```
+Sin estos pasos todo funciona igual, pero no aparece la opción de subir fotos. Las instalaciones nuevas con `instalar.sh` ya lo hacen.
 
 ### Scripts de configuración en la instancia
 - **Instalación inicial:** `sudo bash servidor/instalar.sh`
@@ -210,7 +244,7 @@ php herramientas/probar_llamada_twilio.php +569XXXXXXXX
 - `[P9]` LEDs referenciales de umbral en el prototipo físico.
 - `[P13]` Versionado automático de caché (`?v=`) para CSS y JS en `plantilla.php`.
 - `[P15]` Permitir vinculación/compartición de un mismo dispositivo GasSafe con diferentes cuentas.
-- `[P16]` Perfiles diferenciados: **Persona cuidada (adulto mayor)** y **Cuidador** (con foto de perfil, dirección y notas de emergencia).
+- `[P16]` Perfiles diferenciados e invitaciones familiares por QR: **implementado en la rama `p16-perfiles-familia`**, pendiente de revisión y despliegue.
 
 ---
 

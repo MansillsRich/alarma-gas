@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../plantilla.php';
 require_once __DIR__ . '/../avisos.php';
 require_once __DIR__ . '/../familia.php';
+require_once __DIR__ . '/../fotos.php';
 
 $usuario = exigir_sesion();
 $hogar_id = (int) ($_GET['id'] ?? 0);
@@ -113,11 +114,9 @@ try {
             if (!$errores) {
                 consultar(
                     $bd,
-                    'UPDATE hogares SET nombre = ?, direccion = NULLIF(?, \'\'), persona_nombre = NULLIF(?, \'\'),
-                            persona_telefono = NULLIF(?, \'\'), notas = NULLIF(?, \'\')
-                     WHERE id = ?',
-                    'sssssi',
-                    [$datos['nombre'], $datos['direccion'], $datos['persona_nombre'], $datos['persona_telefono'], $datos['notas'], $hogar_id]
+                    'UPDATE hogares SET nombre = ?, direccion = NULLIF(?, \'\'), notas = NULLIF(?, \'\') WHERE id = ?',
+                    'sssi',
+                    [$datos['nombre'], $datos['direccion'], $datos['notas'], $hogar_id]
                 );
                 registrar_actividad($bd, $hogar_id, $usuario['id'], 'hogar_editado', 'Datos del hogar');
                 avisar('exito', 'Guardamos los datos del hogar.');
@@ -172,7 +171,9 @@ try {
             if (mb_strlen($nombre) < 2) {
                 avisar('error', 'El nombre del equipo debe tener al menos 2 letras.');
             } else {
-                consultar($bd, 'UPDATE dispositivos SET nombre = ? WHERE id = ? AND hogar_id = ?', 'sii', [$nombre, $dispositivo_id, $hogar_id]);
+                if (consultar($bd, 'UPDATE dispositivos SET nombre = ? WHERE id = ? AND hogar_id = ?', 'sii', [$nombre, $dispositivo_id, $hogar_id]) === 1) {
+                    registrar_actividad($bd, $hogar_id, $usuario['id'], 'equipo_renombrado', 'Ahora se llama ' . $nombre);
+                }
                 avisar('exito', 'Cambiaste el nombre del equipo.');
             }
             redirigir(($_POST['volver'] ?? '') === 'equipo' ? 'dispositivo.php?id=' . $dispositivo_id : 'hogar.php?id=' . $hogar_id);
@@ -180,6 +181,7 @@ try {
             $dispositivo_id = (int) ($_POST['dispositivo_id'] ?? 0);
             $codigo_nuevo = liberar_equipo($bd, $dispositivo_id, $hogar_id);
             if ($codigo_nuevo !== null) {
+                registrar_actividad($bd, $hogar_id, $usuario['id'], 'equipo_desvinculado', 'Equipo #' . $dispositivo_id);
                 avisar('exito', 'Desvinculaste el equipo. Su código de vinculación nuevo es ' . formato_codigo($codigo_nuevo)
                     . ': anótalo y entrégaselo a quien lo vaya a usar. El código y el QR de la caja ya no sirven.');
             }
@@ -190,6 +192,7 @@ try {
                 redirigir('hogar.php?id=' . $hogar_id);
             }
             $hogar_nombre_previo = consultar_fila($bd, 'SELECT nombre FROM hogares WHERE id = ?', 'i', [$hogar_id])['nombre'] ?? null;
+            $foto_previa = consultar_fila($bd, 'SELECT foto FROM personas_cuidadas WHERE hogar_id = ?', 'i', [$hogar_id])['foto'] ?? null;
             mysqli_begin_transaction($bd);
             $codigos = [];
             foreach (consultar_todas($bd, 'SELECT id, nombre FROM dispositivos WHERE hogar_id = ? ORDER BY nombre, id', 'i', [$hogar_id]) as $equipo_hogar) {
@@ -201,6 +204,7 @@ try {
             consultar($bd, 'DELETE FROM hogares WHERE id = ?', 'i', [$hogar_id]);
             registrar_actividad($bd, $hogar_id, $usuario['id'], 'hogar_eliminado', $hogar_nombre_previo ?? null);
             mysqli_commit($bd);
+            borrar_foto($foto_previa);       // el archivo, solo después de confirmar el borrado
             avisar('exito', 'Eliminaste el hogar.' . ($codigos
                 ? ' Sus equipos quedaron libres con códigos de vinculación nuevos (los de la caja ya no sirven). Anótalos: ' . implode(' · ', $codigos) . '.'
                 : ''));
@@ -217,13 +221,15 @@ try {
     );
     $miembros = consultar_todas(
         $bd,
-        'SELECT u.id, u.nombre, u.email, u.telefono, u.aviso_llamada, m.rol, u.telegram_chat_id IS NOT NULL AS con_telegram
+        'SELECT u.id, u.nombre, u.email, u.telefono, u.foto, u.aviso_llamada, m.rol, u.telegram_chat_id IS NOT NULL AS con_telegram
          FROM miembros_hogar m JOIN usuarios u ON u.id = m.usuario_id
          WHERE m.hogar_id = ? ORDER BY m.rol DESC, u.nombre',
         'i',
         [$hogar_id]
     );
     $invitaciones = $es_titular ? invitaciones_del_hogar($bd, $hogar_id) : [];
+    $actividad = $es_titular ? actividad_del_hogar($bd, $hogar_id) : [];
+    $foto_persona = consultar_fila($bd, 'SELECT foto FROM personas_cuidadas WHERE hogar_id = ?', 'i', [$hogar_id])['foto'] ?? null;
     $cupos = cupos_familia($bd, $hogar_id);
     $qr_nuevo = null;
     if ($es_titular && ($_SESSION['qr_nuevo']['hogar'] ?? null) === $hogar_id) {
@@ -246,74 +252,46 @@ encabezado($hogar['nombre'], $usuario, 'panel');
 <header class="pagina-cabecera">
     <p class="migas"><a href="panel.php">Mis hogares</a></p>
     <h1><?= e($hogar['nombre']) ?></h1>
-    <p class="subtitulo"><?= $es_titular ? 'Eres titular de este hogar.' : 'Eres familiar: puedes ver el estado, pero no hacer cambios.' ?></p>
+    <p class="subtitulo"><?= $es_titular ? 'Eres titular de este hogar.' : 'Eres familiar: ves el estado, recibes alertas y puedes escribir en la bitácora, pero no cambiar la configuración.' ?></p>
 </header>
 
-<div class="columnas">
-    <section class="tarjeta">
-        <h2>Datos del hogar</h2>
+<nav class="secciones-hogar no-imprimir" aria-label="Secciones del hogar">
+    <a href="#info">Hogar</a>
+    <a href="#persona">Persona cuidada</a>
+    <a href="#familia">Familiares</a>
+    <?php if ($es_titular): ?><a href="#invitaciones">Invitaciones</a><?php endif; ?>
+    <a href="#equipos">Equipos</a>
+    <a href="#configuracion">Configuración</a>
+</nav>
+
+<div class="hogar-secciones">
+    <section class="tarjeta" id="info">
+        <h2>Información del hogar</h2>
         <?php if ($es_titular): ?>
             <?php errores_formulario($errores); ?>
             <?php formulario_hogar($datos, 'editar', 'Guardar cambios'); ?>
         <?php else: ?>
             <dl class="ficha">
                 <div><dt>Dirección</dt><dd><?= e($hogar['direccion'] ?: 'Sin dirección') ?></dd></div>
-                <div><dt>Persona que vive aquí</dt><dd><?= e($hogar['persona_nombre'] ?: 'Sin nombre') ?></dd></div>
-                <?php if ($hogar['persona_telefono']): ?>
-                <div><dt>Teléfono</dt><dd><a href="<?= e(enlace_telefono($hogar['persona_telefono'])) ?>"><?= e($hogar['persona_telefono']) ?></a></dd></div>
-                <?php endif; ?>
                 <?php if ($hogar['notas']): ?>
                 <div><dt>Notas</dt><dd><?= nl2br(e($hogar['notas'])) ?></dd></div>
                 <?php endif; ?>
             </dl>
         <?php endif; ?>
     </section>
-
-    <div class="pila">
-        <section class="tarjeta">
-            <div class="tarjeta-cabecera">
-                <h2>Equipos</h2>
-                <?php if ($es_titular): ?><a class="enlace" href="vincular.php?hogar=<?= $hogar_id ?>">Agregar equipo</a><?php endif; ?>
-            </div>
-            <?php if (!$equipos): ?>
-                <p class="tenue">Este hogar todavía no tiene equipos.</p>
-            <?php endif; ?>
-            <ul class="lista-filas">
-            <?php foreach ($equipos as $equipo): ?>
-                <li>
-                    <div class="fila-principal">
-                        <a href="dispositivo.php?id=<?= (int) $equipo['id'] ?>" class="fila-titulo"><?= e($equipo['nombre']) ?></a>
-                        <span class="tenue">
-                            <?= e($equipo['serial']) ?> ·
-                            <?= $equipo['ultima_ts'] === null ? 'nunca se ha conectado' : 'último dato ' . e(date('d/m H:i', (int) $equipo['ultima_ts'])) ?>
-                        </span>
-                    </div>
-                    <?php if ($es_titular): ?>
-                    <form method="post" onsubmit="return confirm('¿Desvincular este equipo? Este hogar dejará de ver sus datos y el equipo quedará libre con un código de vinculación nuevo, que verás al confirmar.');">
-                        <?= campo_csrf() ?>
-                        <input type="hidden" name="accion" value="desvincular">
-                        <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
-                        <button type="submit" class="boton boton-peligro boton-chico">Desvincular</button>
-                    </form>
-                    <details class="fila-acciones">
-                        <summary>Cambiar nombre</summary>
-                        <form method="post" class="formulario formulario-linea">
-                            <?= campo_csrf() ?>
-                            <input type="hidden" name="accion" value="renombrar">
-                            <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
-                            <label for="nombre-<?= (int) $equipo['id'] ?>">Nombre</label>
-                            <input id="nombre-<?= (int) $equipo['id'] ?>" name="nombre_equipo" maxlength="60" value="<?= e($equipo['nombre']) ?>">
-                            <button type="submit" class="boton">Guardar nombre</button>
-                        </form>
-                    </details>
-                    <?php endif; ?>
-                </li>
-            <?php endforeach; ?>
-            </ul>
-        </section>
-
+<section class="tarjeta" id="persona">
+    <h2>Persona cuidada</h2>
+    <a class="persona-resumen" href="persona.php?hogar=<?= $hogar_id ?>">
+    <?= avatar_html($hogar['persona_nombre'] ?: '?', url_foto('hogar', $hogar_id, $foto_persona)) ?>
+    <span class="persona-resumen-texto">
+        <span class="etiqueta-seccion">Persona cuidada</span>
+        <strong><?= e($hogar['persona_nombre'] ?: 'Sin nombre todavía') ?></strong>
+        <span class="tenue">Contacto, información de emergencia y salud<?= $es_titular ? ' · Editar' : '' ?></span>
+    </span>
+</a>
+</section>
         <section class="tarjeta" id="familia">
-            <h2>Familia</h2>
+            <h2>Familiares vinculados</h2>
             <ul class="lista-filas">
             <?php foreach ($miembros as $miembro):
                 $canales_miembro = [];
@@ -326,8 +304,10 @@ encabezado($hogar['nombre'], $usuario, 'panel');
                 }
             ?>
                 <li>
+                    <?= avatar_html($miembro['nombre'], url_foto('u', $miembro['id'], $miembro['foto']), 'avatar-chico') ?>
                     <div class="fila-principal">
-                        <span class="fila-titulo"><?= e($miembro['nombre']) ?><?= (int) $miembro['id'] === $usuario['id'] ? ' (tú)' : '' ?></span>
+                        <span class="fila-titulo"><?= e($miembro['nombre']) ?><?= (int) $miembro['id'] === $usuario['id'] ? ' (tú)' : '' ?>
+                            <span class="insignia insignia-estado-<?= $miembro['rol'] === 'titular' ? 'titular' : 'vinculado' ?>"><?= $miembro['rol'] === 'titular' ? 'Titular' : 'Familiar vinculado' ?></span></span>
                         <span class="tenue"><?= $miembro['rol'] === 'titular' ? 'Titular' : 'Familiar' ?><?= $es_titular ? ' · ' . e($miembro['email']) : '' ?></span>
                         <span class="tenue"><?= $canales_miembro ? e(implode(' · ', $canales_miembro)) : 'Sin avisos configurados' ?></span>
                     </div>
@@ -343,8 +323,11 @@ encabezado($hogar['nombre'], $usuario, 'panel');
             <?php endforeach; ?>
             </ul>
 
-            <?php if ($es_titular): ?>
-            <h3 id="invitar">Invitar familiar</h3>
+        </section>
+<?php if ($es_titular): ?>
+<section class="tarjeta" id="invitaciones">
+    <h2>Invitaciones QR</h2>
+            <h3 id="invitar">Invitar a un familiar</h3>
             <p class="tenue">
                 <?= (int) $cupos['familiares'] ?> de <?= (int) MAX_FAMILIARES ?> familiares<?= $cupos['pendientes'] ? ' · ' . (int) $cupos['pendientes'] . ' invitación(es) pendiente(s)' : '' ?>.
                 Cada invitación sirve para una persona, vence en <?= (int) DIAS_INVITACION ?> días y podrá ver el estado del hogar, sin hacer cambios.
@@ -381,17 +364,17 @@ encabezado($hogar['nombre'], $usuario, 'panel');
             <?php endif; ?>
 
             <?php if ($invitaciones): ?>
-            <h3>Invitaciones</h3>
+            <h3>Invitaciones enviadas</h3>
             <ul class="lista-filas lista-invitaciones">
             <?php foreach ($invitaciones as $inv):
                 $estado_inv = estado_invitacion($inv);
-                $insignia = ['pendiente' => 'aviso', 'aceptada' => 'ok', 'vencida' => 'neutra', 'revocada' => 'fallida', 'rechazada' => 'neutra'][$estado_inv];
+                $insignia = 'estado-' . $estado_inv;
             ?>
                 <li>
                     <div class="fila-principal">
                         <span class="fila-titulo">
                             <?= $inv['por_qr'] ? 'QR' . ($inv['nota'] ? ' · ' . e($inv['nota']) : '') : 'Correo · ' . e($inv['para_nombre'] ?? 'cuenta eliminada') ?>
-                            <span class="insignia insignia-<?= $insignia ?>"><?= e(ucfirst($estado_inv)) ?></span>
+                            <span class="insignia insignia-<?= $insignia ?>"><?= e(['pendiente' => 'Pendiente', 'aceptada' => 'Aceptada', 'vencida' => 'Vencida', 'revocada' => 'Revocada', 'rechazada' => 'Rechazada'][$estado_inv]) ?></span>
                         </span>
                         <span class="tenue">
                             Creada el <?= e(date('d/m H:i', (int) $inv['creada_ts'])) ?>
@@ -411,15 +394,82 @@ encabezado($hogar['nombre'], $usuario, 'panel');
             <?php endforeach; ?>
             </ul>
             <?php endif; ?>
-            <?php else: ?>
+    <p class="leyenda-estados tenue">
+        <span class="insignia insignia-estado-pendiente">Pendiente</span> esperando que la usen ·
+        <span class="insignia insignia-estado-aceptada">Aceptada</span> ya es familiar ·
+        <span class="insignia insignia-estado-vencida">Vencida</span> pasaron <?= (int) DIAS_INVITACION ?> días ·
+        <span class="insignia insignia-estado-revocada">Revocada</span> la anulaste
+    </p>
+</section>
+<?php endif; ?>
+        <section class="tarjeta" id="equipos">
+            <div class="tarjeta-cabecera">
+                <h2>Equipos detectores</h2>
+                <?php if ($es_titular): ?><a class="enlace" href="vincular.php?hogar=<?= $hogar_id ?>">Agregar equipo</a><?php endif; ?>
+            </div>
+            <p class="ayuda">Los detectores se agregan con el código o QR de su caja. Es distinto de invitar a un familiar.</p>
+            <?php if (!$equipos): ?>
+                <p class="tenue">Este hogar todavía no tiene equipos.</p>
+            <?php endif; ?>
+            <ul class="lista-filas">
+            <?php foreach ($equipos as $equipo): ?>
+                <li>
+                    <div class="fila-principal">
+                        <a href="dispositivo.php?id=<?= (int) $equipo['id'] ?>" class="fila-titulo"><?= e($equipo['nombre']) ?></a>
+                        <span class="tenue">
+                            <?= e($equipo['serial']) ?> ·
+                            <?= $equipo['ultima_ts'] === null ? 'nunca se ha conectado' : 'último dato ' . e(date('d/m H:i', (int) $equipo['ultima_ts'])) ?>
+                        </span>
+                    </div>
+                    <?php if ($es_titular): ?>
+                    <form method="post" onsubmit="return confirm('¿Desvincular este equipo? Este hogar dejará de ver sus datos y el equipo quedará libre con un código de vinculación nuevo, que verás al confirmar.');">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="desvincular">
+                        <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
+                        <button type="submit" class="boton boton-peligro boton-chico">Desvincular</button>
+                    </form>
+                    <details class="fila-acciones">
+                        <summary>Cambiar nombre</summary>
+                        <form method="post" class="formulario formulario-linea">
+                            <?= campo_csrf() ?>
+                            <input type="hidden" name="accion" value="renombrar">
+                            <input type="hidden" name="dispositivo_id" value="<?= (int) $equipo['id'] ?>">
+                            <label for="nombre-<?= (int) $equipo['id'] ?>">Nombre</label>
+                            <input id="nombre-<?= (int) $equipo['id'] ?>" name="nombre_equipo" maxlength="60" value="<?= e($equipo['nombre']) ?>">
+                            <button type="submit" class="boton">Guardar nombre</button>
+                        </form>
+                    </details>
+                    <?php endif; ?>
+                </li>
+            <?php endforeach; ?>
+            </ul>
+        </section>
+<section class="tarjeta" id="configuracion">
+    <h2>Configuración</h2>
+    <?php if (!$es_titular): ?>
             <form method="post" onsubmit="return confirm('¿Salir de este hogar? Dejarás de ver sus equipos.');">
                 <?= campo_csrf() ?>
                 <input type="hidden" name="accion" value="salir">
                 <button type="submit" class="boton boton-peligro">Salir de este hogar</button>
             </form>
-            <?php endif; ?>
+    <?php endif; ?>
+</section>
+        <?php if ($es_titular && $actividad): ?>
+        <section class="tarjeta" id="actividad">
+            <h2>Actividad reciente</h2>
+            <p class="tenue">Cambios importantes en este hogar. Solo lo ves tú, como titular.</p>
+            <ul class="lista-filas lista-actividad">
+            <?php foreach ($actividad as $act): ?>
+                <li>
+                    <div class="fila-principal">
+                        <span class="fila-titulo"><?= e(($act['autor'] ?? 'Cuenta eliminada') . ': ' . texto_accion($act['accion'])) ?></span>
+                        <span class="tenue"><?= e(date('d/m/Y H:i', (int) $act['ts'])) ?><?= $act['detalle'] ? ' · ' . e($act['detalle']) : '' ?></span>
+                    </div>
+                </li>
+            <?php endforeach; ?>
+            </ul>
         </section>
-
+        <?php endif; ?>
         <?php if ($es_titular): ?>
         <section class="tarjeta tarjeta-peligro">
             <h2>Eliminar hogar</h2>
@@ -432,7 +482,6 @@ encabezado($hogar['nombre'], $usuario, 'panel');
             </form>
         </section>
         <?php endif; ?>
-    </div>
 </div>
 <?php
 pie(!empty($qr_nuevo) ? ['vendor/qrcode.js', 'js/qr.js'] : []);
@@ -448,11 +497,15 @@ function formulario_hogar($datos, $accion, $texto_boton)
         <input id="nombre" name="nombre" required maxlength="80" value="<?= e($datos['nombre']) ?>" placeholder="Casa de mamá">
         <label for="direccion">Dirección <span class="opcional">(opcional)</span></label>
         <input id="direccion" name="direccion" maxlength="160" autocomplete="street-address" value="<?= e($datos['direccion']) ?>">
+        <?php if ($accion === 'crear'): ?>
         <label for="persona_nombre">Persona que vive aquí <span class="opcional">(opcional)</span></label>
         <input id="persona_nombre" name="persona_nombre" maxlength="80" value="<?= e($datos['persona_nombre']) ?>" placeholder="Rosa Muñoz">
         <label for="persona_telefono">Su teléfono <span class="opcional">(opcional)</span></label>
         <input id="persona_telefono" name="persona_telefono" type="tel" maxlength="30" value="<?= e($datos['persona_telefono']) ?>" placeholder="+56 9 1234 5678">
-        <p class="ayuda">Aparece como botón para llamar cuando el detector encuentra gas.</p>
+        <p class="ayuda">Aparece como botón para llamar cuando el detector encuentra gas. Después podrás completar su perfil.</p>
+        <?php else: ?>
+        <p class="ayuda">Los datos de la persona que vive aquí se editan en su perfil (Persona cuidada).</p>
+        <?php endif; ?>
         <label for="notas">Notas <span class="opcional">(opcional)</span></label>
         <textarea id="notas" name="notas" maxlength="500" rows="3" placeholder="Vecino con llave: Juan, casa 12"><?= e($datos['notas']) ?></textarea>
         <button type="submit" class="boton boton-principal"><?= e($texto_boton) ?></button>

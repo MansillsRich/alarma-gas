@@ -94,7 +94,7 @@ encabezado('Mis hogares', $usuario, 'panel');
                 <div>
                     <h2 id="hogar-<?= (int) $hogar['id'] ?>"><?= e($hogar['nombre']) ?></h2>
                     <p class="subtitulo">
-                        <?= $hogar['persona_nombre'] ? 'Vive aquí: <strong>' . e($hogar['persona_nombre']) . '</strong> · ' : '' ?>
+                        <?= $hogar['persona_nombre'] ? 'Vive aquí: <a href="persona.php?hogar=' . (int) $hogar['id'] . '"><strong>' . e($hogar['persona_nombre']) . '</strong></a> · ' : '' ?>
                         <?= $hogar['rol'] === 'titular' ? 'Titular' : 'Familiar' ?>
                     </p>
                 </div>

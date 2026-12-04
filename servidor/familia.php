@@ -250,3 +250,95 @@ function estado_invitacion($invitacion)
     }
     return $invitacion['estado'];
 }
+
+// ---------------------------------------------------------------------
+//  Persona cuidada (sin cuenta propia: un perfil por hogar)
+// ---------------------------------------------------------------------
+
+// Datos básicos (en hogares) + ficha (en personas_cuidadas, puede no existir todavía).
+// Nunca se usa en hogares_con_equipos() ni en la API de n8n: lleva información médica.
+function ficha_persona($bd, $hogar_id)
+{
+    return consultar_fila(
+        $bd,
+        'SELECT h.id AS hogar_id, h.nombre AS hogar_nombre, h.direccion, h.notas, h.persona_nombre, h.persona_telefono,
+                p.correo, p.foto, p.movilidad, p.info_emergencia, p.notas_emergencia, p.alergias, p.medicamentos,
+                COALESCE(p.salud_visible, 1) AS salud_visible,
+                UNIX_TIMESTAMP(p.actualizado_en) AS actualizado_ts, u.nombre AS actualizado_nombre
+         FROM hogares h
+         LEFT JOIN personas_cuidadas p ON p.hogar_id = h.id
+         LEFT JOIN usuarios u ON u.id = p.actualizado_por
+         WHERE h.id = ?',
+        'i',
+        [$hogar_id]
+    );
+}
+
+// Alergias y medicamentos: el titular siempre; los familiares si el titular lo permite
+function puede_ver_salud($rol, $ficha)
+{
+    return $rol === 'titular' || (int) $ficha['salud_visible'] === 1;
+}
+
+// "Rosa Muñoz" -> "RM" (avatar mientras no haya foto)
+function iniciales($nombre)
+{
+    $partes = preg_split('/\s+/u', trim((string) $nombre), -1, PREG_SPLIT_NO_EMPTY);
+    if (!$partes) {
+        return '?';
+    }
+    $letras = mb_substr($partes[0], 0, 1) . (count($partes) > 1 ? mb_substr(end($partes), 0, 1) : '');
+    return mb_strtoupper($letras);
+}
+
+// ---------------------------------------------------------------------
+//  Bitácora familiar y permisos
+// ---------------------------------------------------------------------
+
+const TIPOS_NOVEDAD = ['visita' => 'Visita', 'observacion' => 'Observación', 'novedad' => 'Novedad'];
+
+function novedades_del_hogar($bd, $hogar_id, $limite = 30)
+{
+    return consultar_todas(
+        $bd,
+        'SELECT n.id, n.usuario_id, n.tipo, n.texto, UNIX_TIMESTAMP(n.ocurrido_en) AS ocurrido_ts, u.nombre AS autor
+         FROM novedades_hogar n LEFT JOIN usuarios u ON u.id = n.usuario_id
+         WHERE n.hogar_id = ? ORDER BY n.ocurrido_en DESC, n.id DESC LIMIT ' . (int) $limite,
+        'i',
+        [$hogar_id]
+    );
+}
+
+// Últimos cambios importantes del hogar (solo para el titular)
+function actividad_del_hogar($bd, $hogar_id, $limite = 15)
+{
+    return consultar_todas(
+        $bd,
+        'SELECT a.accion, a.detalle, UNIX_TIMESTAMP(a.creado_en) AS ts, u.nombre AS autor
+         FROM registro_actividad a LEFT JOIN usuarios u ON u.id = a.usuario_id
+         WHERE a.hogar_id = ? ORDER BY a.id DESC LIMIT ' . (int) $limite,
+        'i',
+        [$hogar_id]
+    );
+}
+
+// Texto legible de cada acción del registro
+function texto_accion($accion)
+{
+    return [
+        'invitacion_creada'    => 'Creó una invitación',
+        'invitacion_aceptada'  => 'Aceptó una invitación',
+        'invitacion_rechazada' => 'Rechazó una invitación',
+        'invitacion_revocada'  => 'Anuló una invitación',
+        'familiar_quitado'     => 'Quitó a un familiar',
+        'familiar_salio'       => 'Salió del hogar',
+        'hogar_editado'        => 'Editó los datos del hogar',
+        'ficha_editada'        => 'Editó el perfil de la persona cuidada',
+        'novedad_registrada'   => 'Registró en la bitácora',
+        'novedad_borrada'      => 'Borró una entrada de la bitácora',
+        'equipo_renombrado'    => 'Cambió el nombre de un equipo',
+        'equipo_desvinculado'  => 'Desvinculó un equipo',
+        'foto_cambiada'        => 'Cambió una foto',
+        'hogar_eliminado'      => 'Eliminó el hogar',
+    ][$accion] ?? $accion;
+}
