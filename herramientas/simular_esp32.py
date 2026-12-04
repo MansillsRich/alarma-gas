@@ -45,7 +45,7 @@ def main():
     parser.add_argument("--clave", required=True, help="clave de ese usuario")
     parser.add_argument("--equipo", default="esp32-01", help="ID del equipo (aparece en el dashboard)")
     parser.add_argument("--intervalo", type=float, default=2.0, help="segundos entre mensajes")
-    parser.add_argument("--umbral", type=int, default=1800)
+    parser.add_argument("--umbral", type=int, default=700)
     parser.add_argument("--fuga-cada", type=int, default=60, help="segundos entre una fuga y la siguiente")
     parser.add_argument("--fuga-dura", type=int, default=12, help="segundos que dura cada fuga")
     args = parser.parse_args()

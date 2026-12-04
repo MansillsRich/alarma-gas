@@ -48,6 +48,13 @@ const char *describirReinicio(esp_reset_reason_t r) {
 #endif
 
 // Valores por defecto para un config.h antiguo que no los traiga
+
+// TEMPORAL (pruebas y ensayos): umbral fijo en 700 / histéresis 150,
+// sin importar lo que diga config.h de cada integrante. Quitar para volver a usar config.h.
+#undef GAS_UMBRAL
+#define GAS_UMBRAL 700
+#undef GAS_HISTERESIS
+#define GAS_HISTERESIS 150
 #ifndef TIPO_DHT
 #define TIPO_DHT DHT11
 #endif
