@@ -6,6 +6,7 @@
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
 require_once __DIR__ . '/../avisos.php';
+require_once __DIR__ . '/../familia.php';
 
 $usuario = exigir_sesion();
 $hogar_id = (int) ($_GET['id'] ?? 0);
@@ -96,6 +97,7 @@ try {
         // Acciones permitidas a un familiar
         if ($accion === 'salir' && !$es_titular) {
             consultar($bd, 'DELETE FROM miembros_hogar WHERE hogar_id = ? AND usuario_id = ?', 'ii', [$hogar_id, $usuario['id']]);
+            registrar_actividad($bd, $hogar_id, $usuario['id'], 'familiar_salio', $usuario['nombre'] . ' salió del hogar');
             avisar('exito', 'Saliste del hogar.');
             redirigir('panel.php');
         }
@@ -117,28 +119,53 @@ try {
                     'sssssi',
                     [$datos['nombre'], $datos['direccion'], $datos['persona_nombre'], $datos['persona_telefono'], $datos['notas'], $hogar_id]
                 );
+                registrar_actividad($bd, $hogar_id, $usuario['id'], 'hogar_editado', 'Datos del hogar');
                 avisar('exito', 'Guardamos los datos del hogar.');
                 redirigir('hogar.php?id=' . $hogar_id);
             }
         } elseif ($accion === 'invitar') {
+            // Invitación por correo a una cuenta existente: la persona la acepta desde su panel
             $email = mb_strtolower(texto_formulario('email', 190));
             $invitado = consultar_fila($bd, 'SELECT id, nombre FROM usuarios WHERE email = ?', 's', [$email]);
             if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $errores_invitar[] = 'Escribe un correo válido.';
             } elseif (!$invitado) {
-                $errores_invitar[] = 'No hay una cuenta con ese correo. Pídele que se registre y vuelve a agregarlo.';
+                $errores_invitar[] = 'No hay una cuenta con ese correo. Comparte una invitación con QR: podrá crear su cuenta al escanearla.';
             } elseif (rol_en_hogar($bd, (int) $invitado['id'], $hogar_id) !== null) {
                 $errores_invitar[] = $invitado['nombre'] . ' ya es parte de este hogar.';
+            } elseif (consultar_fila($bd, 'SELECT id FROM invitaciones_hogar WHERE hogar_id = ? AND para_usuario_id = ? AND estado = \'pendiente\' AND expira_en > NOW()', 'ii', [$hogar_id, $invitado['id']])) {
+                $errores_invitar[] = $invitado['nombre'] . ' ya tiene una invitación pendiente.';
+            } elseif (cupos_familia($bd, $hogar_id)['libres'] === 0) {
+                $errores_invitar[] = 'No quedan lugares: el hogar admite ' . MAX_FAMILIARES . ' familiares, contando las invitaciones pendientes. Revoca una o quita a alguien.';
             } else {
-                consultar($bd, 'INSERT INTO miembros_hogar (hogar_id, usuario_id, rol) VALUES (?, ?, \'familiar\')', 'ii', [$hogar_id, $invitado['id']]);
-                avisar('exito', 'Agregaste a ' . $invitado['nombre'] . '. Ya puede ver este hogar desde su cuenta.');
-                redirigir('hogar.php?id=' . $hogar_id);
+                crear_invitacion_cuenta($bd, $hogar_id, $usuario['id'], (int) $invitado['id'], $invitado['nombre']);
+                avisar('exito', 'Invitaste a ' . $invitado['nombre'] . '. Verá la invitación en su panel y tiene ' . DIAS_INVITACION . ' días para aceptarla.');
+                redirigir('hogar.php?id=' . $hogar_id . '#familia');
             }
+        } elseif ($accion === 'invitar_qr') {
+            if (cupos_familia($bd, $hogar_id)['libres'] === 0) {
+                $errores_invitar[] = 'No quedan lugares: el hogar admite ' . MAX_FAMILIARES . ' familiares, contando las invitaciones pendientes. Revoca una o quita a alguien.';
+            } else {
+                $nota = texto_formulario('nota', 80);
+                $token = crear_invitacion_qr($bd, $hogar_id, $usuario['id'], $nota);
+                // El token no se guarda en la base de datos: se muestra una sola vez
+                $_SESSION['qr_nuevo'] = ['hogar' => $hogar_id, 'token' => $token, 'nota' => $nota];
+                redirigir('hogar.php?id=' . $hogar_id . '#invitacion-nueva');
+            }
+        } elseif ($accion === 'revocar_invitacion') {
+            if (revocar_invitacion($bd, (int) ($_POST['invitacion_id'] ?? 0), $hogar_id, $usuario['id'])) {
+                avisar('exito', 'Anulaste la invitación. Su QR ya no sirve.');
+            }
+            redirigir('hogar.php?id=' . $hogar_id . '#familia');
         } elseif ($accion === 'quitar') {
             $otro = (int) ($_POST['usuario_id'] ?? 0);
-            consultar($bd, 'DELETE FROM miembros_hogar WHERE hogar_id = ? AND usuario_id = ? AND rol = \'familiar\'', 'ii', [$hogar_id, $otro]);
+            $quitado = consultar_fila($bd, 'SELECT nombre FROM usuarios WHERE id = ?', 'i', [$otro]);
+            $quitados = consultar($bd, 'DELETE FROM miembros_hogar WHERE hogar_id = ? AND usuario_id = ? AND rol = \'familiar\'', 'ii', [$hogar_id, $otro]);
+            if ($quitados === 1) {
+                registrar_actividad($bd, $hogar_id, $usuario['id'], 'familiar_quitado', ($quitado['nombre'] ?? 'Una cuenta') . ' fue quitado del hogar');
+            }
             avisar('exito', 'Quitaste a esa persona del hogar.');
-            redirigir('hogar.php?id=' . $hogar_id);
+            redirigir('hogar.php?id=' . $hogar_id . '#familia');
         } elseif ($accion === 'renombrar') {
             $dispositivo_id = (int) ($_POST['dispositivo_id'] ?? 0);
             $nombre = texto_formulario('nombre_equipo', 60);
@@ -162,6 +189,7 @@ try {
                 avisar('error', 'Marca la casilla de confirmación para eliminar el hogar.');
                 redirigir('hogar.php?id=' . $hogar_id);
             }
+            $hogar_nombre_previo = consultar_fila($bd, 'SELECT nombre FROM hogares WHERE id = ?', 'i', [$hogar_id])['nombre'] ?? null;
             mysqli_begin_transaction($bd);
             $codigos = [];
             foreach (consultar_todas($bd, 'SELECT id, nombre FROM dispositivos WHERE hogar_id = ? ORDER BY nombre, id', 'i', [$hogar_id]) as $equipo_hogar) {
@@ -171,6 +199,7 @@ try {
                 }
             }
             consultar($bd, 'DELETE FROM hogares WHERE id = ?', 'i', [$hogar_id]);
+            registrar_actividad($bd, $hogar_id, $usuario['id'], 'hogar_eliminado', $hogar_nombre_previo ?? null);
             mysqli_commit($bd);
             avisar('exito', 'Eliminaste el hogar.' . ($codigos
                 ? ' Sus equipos quedaron libres con códigos de vinculación nuevos (los de la caja ya no sirven). Anótalos: ' . implode(' · ', $codigos) . '.'
@@ -194,6 +223,14 @@ try {
         'i',
         [$hogar_id]
     );
+    $invitaciones = $es_titular ? invitaciones_del_hogar($bd, $hogar_id) : [];
+    $cupos = cupos_familia($bd, $hogar_id);
+    $qr_nuevo = null;
+    if ($es_titular && ($_SESSION['qr_nuevo']['hogar'] ?? null) === $hogar_id) {
+        $qr_nuevo = $_SESSION['qr_nuevo'];
+        $qr_nuevo['enlace'] = url_base(true) . '/invitacion.php?t=' . $qr_nuevo['token'];
+    }
+    unset($_SESSION['qr_nuevo']);
     $ahora = (int) mysqli_fetch_row(mysqli_query($bd, 'SELECT UNIX_TIMESTAMP()'))[0];
 } catch (mysqli_sql_exception $error) {
     registrar_error('hogar', $error);
@@ -275,7 +312,7 @@ encabezado($hogar['nombre'], $usuario, 'panel');
             </ul>
         </section>
 
-        <section class="tarjeta">
+        <section class="tarjeta" id="familia">
             <h2>Familia</h2>
             <ul class="lista-filas">
             <?php foreach ($miembros as $miembro):
@@ -307,16 +344,73 @@ encabezado($hogar['nombre'], $usuario, 'panel');
             </ul>
 
             <?php if ($es_titular): ?>
-            <h3>Agregar un familiar</h3>
-            <p class="tenue">Primero debe crear su cuenta. Podrá ver el estado del hogar, pero no hacer cambios.</p>
+            <h3 id="invitar">Invitar familiar</h3>
+            <p class="tenue">
+                <?= (int) $cupos['familiares'] ?> de <?= (int) MAX_FAMILIARES ?> familiares<?= $cupos['pendientes'] ? ' · ' . (int) $cupos['pendientes'] . ' invitación(es) pendiente(s)' : '' ?>.
+                Cada invitación sirve para una persona, vence en <?= (int) DIAS_INVITACION ?> días y podrá ver el estado del hogar, sin hacer cambios.
+            </p>
             <?php errores_formulario($errores_invitar); ?>
+
+            <?php if ($qr_nuevo): ?>
+            <div class="invitacion-nueva" id="invitacion-nueva">
+                <p><strong>Invitación familiar<?= $qr_nuevo['nota'] !== '' ? ' · ' . e($qr_nuevo['nota']) : '' ?></strong></p>
+                <div class="qr" data-qr="<?= e($qr_nuevo['enlace']) ?>" data-qr-titulo="QR de invitación familiar"></div>
+                <p class="ayuda">Muéstralo o envía una captura a tu familiar. Este QR <strong>se muestra solo ahora</strong>: si lo pierdes, anula la invitación y crea otra. No sirve para agregar detectores.</p>
+                <label for="enlace-invitacion">O comparte el enlace</label>
+                <input id="enlace-invitacion" readonly value="<?= e($qr_nuevo['enlace']) ?>">
+            </div>
+            <?php endif; ?>
+
+            <?php if ($cupos['libres'] > 0): ?>
+            <form method="post" class="formulario formulario-linea" novalidate>
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="invitar_qr">
+                <label for="nota">Para quién <span class="opcional">(opcional, solo lo ves tú)</span></label>
+                <input id="nota" name="nota" maxlength="80" placeholder="Pedro">
+                <button type="submit" class="boton boton-principal">Crear QR de invitación</button>
+            </form>
             <form method="post" class="formulario formulario-linea" novalidate>
                 <?= campo_csrf() ?>
                 <input type="hidden" name="accion" value="invitar">
-                <label for="email">Correo de su cuenta</label>
+                <label for="email">O invita al correo de una cuenta existente</label>
                 <input id="email" name="email" type="email" maxlength="190" required>
-                <button type="submit" class="boton">Agregar</button>
+                <button type="submit" class="boton">Invitar</button>
             </form>
+            <?php else: ?>
+            <p class="aviso">No quedan lugares. Anula una invitación pendiente o quita a un familiar para invitar a otra persona.</p>
+            <?php endif; ?>
+
+            <?php if ($invitaciones): ?>
+            <h3>Invitaciones</h3>
+            <ul class="lista-filas lista-invitaciones">
+            <?php foreach ($invitaciones as $inv):
+                $estado_inv = estado_invitacion($inv);
+                $insignia = ['pendiente' => 'aviso', 'aceptada' => 'ok', 'vencida' => 'neutra', 'revocada' => 'fallida', 'rechazada' => 'neutra'][$estado_inv];
+            ?>
+                <li>
+                    <div class="fila-principal">
+                        <span class="fila-titulo">
+                            <?= $inv['por_qr'] ? 'QR' . ($inv['nota'] ? ' · ' . e($inv['nota']) : '') : 'Correo · ' . e($inv['para_nombre'] ?? 'cuenta eliminada') ?>
+                            <span class="insignia insignia-<?= $insignia ?>"><?= e(ucfirst($estado_inv)) ?></span>
+                        </span>
+                        <span class="tenue">
+                            Creada el <?= e(date('d/m H:i', (int) $inv['creada_ts'])) ?>
+                            <?php if ($estado_inv === 'pendiente'): ?> · vence el <?= e(date('d/m H:i', (int) $inv['expira_ts'])) ?><?php endif; ?>
+                            <?php if ($estado_inv === 'aceptada' && $inv['aceptada_nombre']): ?> · la usó <?= e($inv['aceptada_nombre']) ?><?php endif; ?>
+                        </span>
+                    </div>
+                    <?php if ($estado_inv === 'pendiente'): ?>
+                    <form method="post" onsubmit="return confirm('¿Anular esta invitación? Su QR dejará de servir.');">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="revocar_invitacion">
+                        <input type="hidden" name="invitacion_id" value="<?= (int) $inv['id'] ?>">
+                        <button type="submit" class="enlace-boton">Anular</button>
+                    </form>
+                    <?php endif; ?>
+                </li>
+            <?php endforeach; ?>
+            </ul>
+            <?php endif; ?>
             <?php else: ?>
             <form method="post" onsubmit="return confirm('¿Salir de este hogar? Dejarás de ver sus equipos.');">
                 <?= campo_csrf() ?>
@@ -341,7 +435,7 @@ encabezado($hogar['nombre'], $usuario, 'panel');
     </div>
 </div>
 <?php
-pie();
+pie(!empty($qr_nuevo) ? ['vendor/qrcode.js', 'js/qr.js'] : []);
 
 // ----------------------------------------------------------------------
 function formulario_hogar($datos, $accion, $texto_boton)

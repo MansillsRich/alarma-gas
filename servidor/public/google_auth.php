@@ -179,8 +179,8 @@ try {
     abrir_sesion(['id' => $nuevo_id, 'email' => $email, 'nombre' => $nombre, 'es_admin' => 0]);
     recordar_sesion($bd, $nuevo_id);
 
-    if (str_starts_with($volver, '/vincular.php')) {
-        avisar('exito', 'Cuenta vinculada con Google. Ahora agrega tu detector.');
+    if (str_starts_with($volver, '/vincular.php') || str_starts_with($volver, '/invitacion.php')) {
+        avisar('exito', str_starts_with($volver, '/vincular.php') ? 'Cuenta vinculada con Google. Ahora agrega tu detector.' : 'Cuenta creada con Google. Ahora acepta la invitación.');
         redirigir($volver);
     }
     avisar('exito', '¡Bienvenido, ' . $nombre . '! Tu cuenta con Google ya está lista.');

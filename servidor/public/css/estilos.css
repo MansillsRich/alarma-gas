@@ -2173,3 +2173,20 @@ code, .codigo { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace
     .boton-michi[data-alerta="peligro"] .michi,
     .chat-escribiendo span { animation: none !important; }
 }
+
+/* ---------- P16: invitaciones familiares ---------- */
+.invitacion-nueva {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+    margin: 12px 0 18px;
+    padding: 16px;
+    border: 2px dashed var(--linea);
+    border-radius: 12px;
+}
+.invitacion-nueva input { width: 100%; }
+.invitacion-texto { font-size: 1.08rem; }
+.invitacion-lista { margin: 0 0 12px; padding-left: 20px; }
+.invitacion-pendiente { border-left: 4px solid var(--enlace); }
+.invitacion-pendiente .acciones form { margin: 0; }
+.lista-invitaciones .fila-titulo .insignia { margin-left: 6px; vertical-align: middle; }

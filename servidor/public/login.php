@@ -72,6 +72,8 @@ encabezado('Iniciar sesión', null, '', 'pagina-acceso');
             <h1 id="auth-titulo">Iniciar sesión en GasSafe</h1>
             <?php if ($activando): ?>
             <p class="auth-subtitulo auth-subtitulo-activo">Ingresa a tu cuenta para terminar de activar tu detector.</p>
+            <?php elseif (str_starts_with($volver, '/invitacion.php')): ?>
+            <p class="auth-subtitulo auth-subtitulo-activo">Ingresa a tu cuenta para aceptar la invitación familiar.</p>
             <?php else: ?>
             <p class="auth-subtitulo" id="auth-subtitulo">Elige un método seguro para continuar</p>
             <?php endif; ?>

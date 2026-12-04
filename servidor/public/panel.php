@@ -5,12 +5,14 @@
 // =====================================================================
 require_once __DIR__ . '/../plantilla.php';
 require_once __DIR__ . '/../equipos.php';
+require_once __DIR__ . '/../familia.php';
 
 $usuario = exigir_sesion();
 
 try {
     $bd = conectar_bd();
     $datos = hogares_con_equipos($bd, $usuario['id']);
+    $invitaciones = invitaciones_para_mi($bd, $usuario['id']);
 } catch (mysqli_sql_exception $error) {
     registrar_error('panel', $error);
     http_response_code(500);
@@ -50,6 +52,26 @@ encabezado('Mis hogares', $usuario, 'panel');
         <a class="boton" href="hogar.php">Nuevo hogar</a>
     </div>
 </header>
+
+<?php foreach ($invitaciones as $inv): ?>
+<section class="tarjeta invitacion-pendiente" aria-label="Invitación familiar">
+    <p><strong><?= e($inv['creador_nombre'] ?: 'Un titular') ?></strong> te invita a sumarte como familiar a <strong><?= e($inv['hogar_nombre']) ?></strong>. Vence el <?= e(date('d/m', (int) $inv['expira_ts'])) ?>.</p>
+    <div class="acciones">
+        <form method="post" action="invitacion.php">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="invitacion_id" value="<?= (int) $inv['id'] ?>">
+            <input type="hidden" name="accion" value="aceptar">
+            <button type="submit" class="boton boton-principal boton-chico">Aceptar</button>
+        </form>
+        <form method="post" action="invitacion.php">
+            <?= campo_csrf() ?>
+            <input type="hidden" name="invitacion_id" value="<?= (int) $inv['id'] ?>">
+            <input type="hidden" name="accion" value="rechazar">
+            <button type="submit" class="boton boton-chico">Rechazar</button>
+        </form>
+    </div>
+</section>
+<?php endforeach; ?>
 
 <?php if (!$hogares): ?>
 <section class="tarjeta vacio-grande vacio-centrado">
