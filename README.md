@@ -13,6 +13,7 @@
 - **Informe de calibración:** [docs/calibracion-umbral.md](docs/calibracion-umbral.md)
 - **Pruebas funcionales:** [docs/pruebas-funcionales.md](docs/pruebas-funcionales.md)
 - **Presentación EV3:** [docs/presentacion-ev3.pptx](docs/presentacion-ev3.pptx)
+- **Informe técnico EV3:** [Informe - Detector de gas con monitoreo remoto (E3, 4 dic) (1).pdf](docs/Informe%20-%20Detector%20de%20gas%20con%20monitoreo%20remoto%20%28E3,%204%20dic%29%20%281%29.pdf)
 - **Diagrama de circuito:** [docs/diagrama-circuito.jpg](docs/diagrama-circuito.jpg)
 - **Infraestructura:** AWS Lightsail (Ubuntu 24.04 LTS, Apache, PHP 8, MariaDB, EMQX) con cifrado **HTTPS (Let's Encrypt)**
 - **Alcance de seguridad:** El dispositivo **detecta, emite alarma sonora local y notifica de inmediato** a la familia; no corta físicamente la llave de paso del gas.
@@ -105,6 +106,7 @@
 alarma-gas/
 ├── README.md
 ├── docs/
+│   ├── Informe - Detector de gas con monitoreo remoto (E3, 4 dic) (1).pdf  # Informe técnico final EV3
 │   ├── calibracion-umbral.md                 # Mediciones reales y justificación del umbral MQ-2 (700/150)
 │   ├── diagrama-circuito.jpg                 # Diagrama de circuito final (montaje directo sin protoboard)
 │   ├── diagrama-conexiones.svg               # Diagrama esquemático SVG del prototipo ESP32
