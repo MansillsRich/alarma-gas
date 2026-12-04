@@ -488,6 +488,7 @@ summary:focus-visible {
     transform: rotate(-120deg);
     transition: transform 0.6s cubic-bezier(0.3, 1.4, 0.5, 1);
 }
+.medidor-escala { fill: var(--tinta-2); font-size: 8.5px; font-weight: 700; font-family: var(--fuente); }
 .medidor-eje { fill: var(--tinta); stroke: var(--superficie); stroke-width: 3; }
 .medidor-numero { fill: var(--tinta); font-family: var(--fuente); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .medidor-valor { fill: var(--ok-texto); font-family: var(--fuente); font-size: 27px; font-weight: 700; letter-spacing: 0.01em; }
